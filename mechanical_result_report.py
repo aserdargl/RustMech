@@ -190,21 +190,25 @@ def write_result_workbook(target, sheets, curves=()):
         with Workbook(staged, {"strings_to_formulas": False, "strings_to_urls": False,
                                "tmpdir": temporary}) as workbook:
             workbook.set_properties({"title": f"RustMech · {target.parent.name}"})
-            header = workbook.add_format({"bold": True, "font_color": "white", "bg_color": "#24486C"})
+            border = {"border": 1, "border_color": "#62676D", "valign": "vcenter"}
+            header = workbook.add_format({**border, "bold": True, "font_color": "white",
+                                          "bg_color": "#24486C", "text_wrap": True})
+            body = workbook.add_format({**border, "text_wrap": True})
             for sheet in sheets:
                 if len(sheet.rows) >= 1_048_576 or len(sheet.headers) > 16_384:
                     raise ValueError(f"{sheet.name} exceeds the Excel worksheet limits.")
                 worksheet = workbook.add_worksheet(sheet.excel_name)
                 worksheet.hide_gridlines(2)
                 worksheet.freeze_panes(1, 0)
+                worksheet.set_row(0, 32)
                 worksheet.write_row(0, 0, sheet.headers, header)
                 for column, heading in enumerate(sheet.headers):
-                    width = min(65, max(16, len(str(heading)) + 4))
+                    width = min(34, max(16, len(str(heading)) + 4))
                     if sheet.headers == ("Parameter", "Value"):
-                        width = 46 if column == 0 else 54
+                        width = 34 if column == 0 else 36
                     worksheet.set_column(column, column, width)
                 for index, row in enumerate(sheet.rows, 1):
-                    worksheet.write_row(index, 0, [_excel_value(value) for value in row])
+                    worksheet.write_row(index, 0, [_excel_value(value) for value in row], body)
                 worksheet.autofilter(0, 0, len(sheet.rows), len(sheet.headers) - 1)
             if curves:
                 graphs = workbook.add_worksheet("Grafikler")

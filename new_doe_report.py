@@ -278,7 +278,7 @@ def _output_rows(output, cases):
             yield [sample, title, None, "Sonuç yok"]
 
 
-def _write_table(workbook, name, rows, header_style, widths, *, freeze=2):
+def _write_table(workbook, name, rows, header_style, body_style, widths, *, freeze=2):
     sheet = workbook.add_worksheet(name)
     sheet.hide_gridlines(2)
     sheet.freeze_panes(1, freeze)
@@ -294,7 +294,8 @@ def _write_table(workbook, name, rows, header_style, widths, *, freeze=2):
         raise ValueError(f"Excel worksheet is too wide: {name}")
     last_row = 0
     for last_row, values in enumerate(rows, 1):
-        if sheet.write_row(last_row, 0, values) == -1:
+        cells = [*values, *([None] * (len(header) - len(values)))]
+        if sheet.write_row(last_row, 0, cells, body_style) == -1:
             raise ValueError(f"Excel worksheet is too large: {name}")
     sheet.autofilter(0, 0, last_row, len(header) - 1)
 
@@ -340,13 +341,16 @@ def write_doe_report(directory, *, states=None, details=None, grouped_output=Non
     try:
         with Workbook(temporary, {"constant_memory": True, "strings_to_formulas": False,
                                   "strings_to_urls": False}) as workbook:
-            header = workbook.add_format({"bold": True, "bg_color": "#18466B", "font_color": "#FFFFFF",
-                                          "text_wrap": True, "valign": "vcenter"})
-            _write_table(workbook, "Sonuçlar", iter(overview), header, (15, 60, 16, 16, 17, 45))
+            border = {"border": 1, "border_color": "#62676D", "valign": "vcenter"}
+            header = workbook.add_format({**border, "bold": True, "bg_color": "#18466B",
+                                          "font_color": "#FFFFFF", "text_wrap": True})
+            body = workbook.add_format({**border, "text_wrap": True})
+            _write_table(workbook, "Sonuçlar", iter(overview), header, body, (15, 34, 16, 16, 17, 34))
             for output, cases in output_cases.items():
-                _write_table(workbook, output.sheet, _output_rows(output, cases), header, (15, 60, 34, 16, 42, 30))
+                _write_table(workbook, output.sheet, _output_rows(output, cases),
+                             header, body, (15, 34, 28, 16, 32, 28))
             rows = _learning_rows(directory, states, details, grouped_output, only_finished, include_tables=False)
-            _write_table(workbook, TRAINING_SHEET, rows, header, (15, 20))
+            _write_table(workbook, TRAINING_SHEET, rows, header, body, (15, 20))
         temporary.replace(report)
     except XlsxWriterException as error:
         raise OSError(str(error)) from error
