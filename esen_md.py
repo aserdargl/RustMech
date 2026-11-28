@@ -169,7 +169,13 @@ def documented_meam_order(library, parameters):
 
 
 def _meam_masses(library, parameters, order):
-    tokens = shlex.split(library.read_text(encoding="utf-8-sig"), comments=True)
+    return validate_meam_pair(library.read_text(encoding="utf-8-sig"),
+                              parameters.read_text(encoding="utf-8-sig"), order)
+
+
+def validate_meam_pair(library, parameters, order):
+    """Validate MEAM file contents and return the masses and cutoff used by the MD input."""
+    tokens = shlex.split(library, comments=True)
     masses = {}
     if not tokens or len(tokens) % 19:
         raise ValueError("MEAM kütüphanesinde 19 alanlı element kayıtları bekleniyor.")
@@ -183,7 +189,7 @@ def _meam_masses(library, parameters, order):
     if missing := set(order).difference(masses):
         raise ValueError(f"MEAM kütüphanesinde bulunamayan elementler: {', '.join(sorted(missing))}")
     assignments = [line.split("#", 1)[0].strip()
-                   for line in parameters.read_text(encoding="utf-8-sig").splitlines()]
+                   for line in parameters.splitlines()]
     if not any("=" in line for line in assignments):
         raise ValueError("MEAM parametre dosyasında parametre ataması bulunamadı.")
     cutoff = 4.0  # LAMMPS default MEAM rc.

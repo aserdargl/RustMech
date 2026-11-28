@@ -7,12 +7,12 @@ from math import cbrt, isclose, prod
 from pathlib import Path
 import re
 
-from PySide6.QtCore import QEvent, QSettings, QSignalBlocker, Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import QEvent, QRect, QSettings, QSignalBlocker, QSize, Qt, QTimer, QUrl
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel,
-    QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QPushButton,
-    QScrollArea, QSizePolicy, QSplitter, QTabWidget, QVBoxLayout, QWidget,
+    QLayout, QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QPushButton,
+    QScrollArea, QSizePolicy, QSplitter, QStyle, QTabWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
 from app_settings import PERIODIC_TABLE_FAMILY_COLORS, periodic_table_font_size, show_application_settings
@@ -21,7 +21,9 @@ import esen_jobs as jobs
 import esen_md as md
 import esen_md_suite as md_suite
 from esen_md_project import MdProject, load_md_project, resolve_md_path, save_md_project, store_md_path
-from esen_meam_catalog import LAMMPS_MEAM, download_meam_source, load_nist_catalog, matching_sources
+from esen_meam_catalog import (
+    LAMMPS_MEAM, POSTECH_MEAM, download_meam_source, load_nist_catalog, load_openkim_catalog, matching_sources,
+)
 from file_dialog import QFileDialog
 from studio_style import (
     ActionFlowLayout, CompactComboBox, CompactDoubleSpinBox, CompactSpinBox, CONTROL_HEIGHT,
@@ -41,6 +43,7 @@ QFrame[esenCard="true"] { background: #FCFCFB; border: 1px solid #D5DBE2; border
 QFrame[esenCard="paper"] { background: #FFFFFF; border: 1px solid #D5DBE2; border-radius: 7px; }
 #esenSection { background: #E5ECF4; border: 1px solid #D5DBE2; border-radius: 5px;
                color: #0F172A; font-size: 13px; padding: 0 5px; }
+QFrame[esenCard="sourceCollapsed"] { background: #DCEBFA; border: 1px solid #B9CFE8; border-radius: 7px; }
 #esenWorkspace QPlainTextEdit, #esenWorkspace QListWidget {
     background: #FFFFFF; border: 1px solid #DCE3EC; border-radius: 3px;
 }
@@ -128,6 +131,89 @@ def code_view(name):
     return edit
 
 
+def open_source_icon():
+    icon = QPixmap(32, 32)
+    icon.fill(Qt.GlobalColor.transparent)
+    with QPainter(icon) as painter:
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.scale(2, 2)
+        painter.setPen(QPen(QColor("#315B87"), 1.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        for line in ((2, 5, 7, 5), (2, 5, 2, 14), (2, 14, 11, 14), (11, 14, 11, 9),
+                     (7, 9, 14, 2), (14, 2, 9, 2), (14, 2, 14, 7)):
+            painter.drawLine(*line)
+    return QIcon(icon)
+
+
+class VerticalSourceLabel(QLabel):
+    def paintEvent(self, event):
+        with QPainter(self) as painter:
+            painter.translate(0, self.height())
+            painter.rotate(-90)
+            painter.drawText(QRect(0, 0, self.height(), self.width()), Qt.AlignmentFlag.AlignCenter, self.text())
+
+    def sizeHint(self):
+        return super().sizeHint().transposed()
+
+    def minimumSizeHint(self):
+        return self.sizeHint()
+
+
+class MeamSourceCard(QFrame):
+    def __init__(self, title, expanded_actions, status_row, entries):
+        super().__init__()
+        self.title = title
+        self.header = QLabel(title)
+        self.header.setObjectName("esenSection")
+        self.header.setFixedHeight(CONTROL_HEIGHT)
+        self.vertical_title = VerticalSourceLabel(title)
+        self.toggle = QToolButton()
+        self.toggle.setFixedSize(CONTROL_HEIGHT, CONTROL_HEIGHT)
+        row = QHBoxLayout()
+        row.setSpacing(3)
+        row.addWidget(self.toggle)
+        row.addWidget(self.header, 1)
+        for action in expanded_actions:
+            row.addWidget(action)
+
+        layout = QVBoxLayout(self)
+        layout.setSpacing(5)
+        layout.addLayout(row)
+        details = QWidget()
+        body = QVBoxLayout(details)
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(5)
+        body.addLayout(status_row)
+        body.addWidget(entries, 1)
+        layout.addWidget(details, 1)
+        layout.addWidget(self.vertical_title, 1)
+        self.expanded_widgets = (self.header, details, *expanded_actions)
+        self.collapsed = False
+
+    def set_collapsed(self, collapsed):
+        self.collapsed = collapsed
+        self.setProperty("esenCard", "sourceCollapsed" if collapsed else "paper")
+        self.style().unpolish(self)
+        self.style().polish(self)
+        for widget in self.expanded_widgets:
+            widget.setVisible(not collapsed)
+        self.vertical_title.setVisible(collapsed)
+        padding = 5 if collapsed else PANEL_PADDING
+        self.layout().setContentsMargins(padding, PANEL_PADDING, padding, PANEL_PADDING)
+        if collapsed:
+            self.setFixedWidth(CONTROL_HEIGHT + 2 * (padding + self.frameWidth()))
+        else:
+            self.setMinimumWidth(0)
+            self.setMaximumWidth(16777215)
+        self.toggle.setArrowType(Qt.ArrowType.RightArrow if collapsed else Qt.ArrowType.LeftArrow)
+        self.localize_toggle()
+        self.updateGeometry()
+
+    def localize_toggle(self):
+        action = translate("Expand {source}" if self.collapsed else "Collapse {source}").format(source=self.title)
+        self.toggle.setAccessibleName(action)
+        self.toggle.setToolTip(action)
+
+
 class MeamSourceRow(QWidget):
     def __init__(self):
         super().__init__()
@@ -138,21 +224,27 @@ class MeamSourceRow(QWidget):
 
     def event(self, event):
         if event.type() in (QEvent.Type.LayoutRequest, QEvent.Type.Show):
-            grid = self.layout()
-            # The localized headings and the NIST retry action can change the minimum widths.
-            width = max((grid.itemAt(i).widget().minimumSizeHint().width() for i in range(grid.count())), default=0)
-            for column in range(grid.columnCount()):
-                if grid.columnMinimumWidth(column) != width:
-                    grid.setColumnMinimumWidth(column, width)
+            self.balance_columns()
         return super().event(event)
 
     def resizeEvent(self, event):
+        self.balance_columns()
+        super().resizeEvent(event)
+
+    def balance_columns(self):
         grid = self.layout()
-        # Leave an indivisible pixel at the outer edge so both cards get the same width.
-        padding = (event.size().width() - grid.horizontalSpacing()) % 2
+        cards = [grid.itemAt(i).widget() for i in range(grid.count())]
+        expanded = [card for card in cards if not card.collapsed]
+        width = max((card.minimumSizeHint().width() for card in expanded), default=0)
+        for column, card in enumerate(cards):
+            grid.setColumnMinimumWidth(column, card.maximumWidth() if card.collapsed else width)
+            grid.setColumnStretch(column, int(not card.collapsed))
+        grid.setColumnStretch(len(cards), int(not expanded))
+        fixed = sum(card.maximumWidth() for card in cards if card.collapsed)
+        spacing = grid.horizontalSpacing() * max(0, len(cards) - 1)
+        padding = (self.width() - fixed - spacing) % len(expanded) if expanded else 0
         if grid.contentsMargins().right() != padding:
             grid.setContentsMargins(0, 0, padding, 0)
-        super().resizeEvent(event)
 
 
 class EsenWorkspace(QDialog):
@@ -174,13 +266,17 @@ class EsenWorkspace(QDialog):
         self.md_project_dirty = False
         saved_aliases = self.preferences.value("esen/md/meamAliases", {})
         self.md_aliases = saved_aliases if isinstance(saved_aliases, dict) else {}
-        self.executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="md")
+        self.executor = ThreadPoolExecutor(max_workers=3, thread_name_prefix="md")
         self.md_task = None
         self.md_prepared = None
         self.md_download_task = None
         self.md_catalog_task = None
         self.md_nist_sources = None
         self.md_catalog_failed = False
+        self.md_openkim_task = None
+        self.md_openkim_elements = frozenset()
+        self.md_openkim_sources = ()
+        self.md_openkim_failures = 0
         self.remote_task = None
         self.md_local_task = None
         self.md_local_output = None
@@ -225,8 +321,7 @@ class EsenWorkspace(QDialog):
         language = getattr(QApplication.instance(), "_rustmech_language", None)
         if language is not None:
             for button in (self.md_preview_button, self.md_prepare, self.md_run, self.md_open_run,
-                           self.md_retry_sources, self.md_pick_project, *self.md_run_path_buttons,
-                           *(button for _, _, button in self.md_source_groups.values()),
+                           self.md_pick_project, *self.md_run_path_buttons,
                            *self.md_file_buttons, *self.md_plan_buttons):
                 language.localize(button)
             language.changed.connect(self._localize_md)
@@ -247,6 +342,7 @@ class EsenWorkspace(QDialog):
         self._refresh_md_plans()
         if self.md_nist_sources is None and not self.md_catalog_failed:
             self._load_md_sources()
+        self._load_md_openkim()
 
     def _open_truba_connection(self):
         from truba_desktop import open_truba_desktop
@@ -263,6 +359,7 @@ class EsenWorkspace(QDialog):
         columns = QWidget()
         page.setWidget(columns)
         outer = QHBoxLayout(columns)
+        outer.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
         outer.setContentsMargins(8, 8, 8, 8)
         outer.setSpacing(7)
         sections = QSplitter(Qt.Orientation.Vertical)
@@ -278,11 +375,14 @@ class EsenWorkspace(QDialog):
         self.md_elements.set_family_colors_enabled(self.preferences.value(PERIODIC_TABLE_FAMILY_COLORS, True, type=bool))
         alloy_layout.addWidget(self.md_elements)
         sources = MeamSourceRow()
-        self._build_md_sources(sources.layout())
+        self._build_md_sources(sources)
         alloy_layout.addSpacing(6)
         alloy_layout.addWidget(sources, 1)
 
         alloy.setFixedWidth(alloy.widget().minimumSizeHint().width() + alloy.verticalScrollBar().sizeHint().width())
+        for provider, card in self.md_source_cards.items():
+            card.set_collapsed(self.preferences.value(f"esen/md/sourceCollapsed/{provider}", False, type=bool))
+        sources.balance_columns()
         outer.addWidget(alloy)
         outer.addWidget(sections, 1)
 
@@ -540,37 +640,84 @@ class EsenWorkspace(QDialog):
         if self.md_local_output and not QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.md_local_output))):
             self.md_local_note.setText(str(self.md_local_output))
 
-    def _build_md_sources(self, grid):
+    def _build_md_sources(self, sources):
+        grid = sources.layout()
         self.md_source_groups = {}
-        self.md_retry_sources = command("Retry NIST Catalog", self._load_md_sources)
+        self.md_source_cards = {}
+        link_icon = open_source_icon()
+        self.md_retry_sources = self._source_action(self.style().standardIcon(QStyle.StandardPixmap.SP_BrowserReload),
+                                                     self._load_md_sources)
+        self.md_retry_openkim = self._source_action(self.md_retry_sources.icon(), self._retry_md_openkim)
+        self.md_retry_sources.hide()
+        self.md_retry_openkim.hide()
         for column, (provider, title) in enumerate((
-            ("nist", "NIST MEAM Potentials"), ("lammps", "LAMMPS MEAM Potentials"),
+            ("nist", "NIST"), ("lammps", "LAMMPS"), ("postech", "POSTECH"), ("openkim", "OpenKIM"),
         )):
             entries = QListWidget()
-            entries.setAccessibleName(title)
+            entries.setAccessibleName(f"{title} MEAM")
             entries.setMinimumHeight(90)
+            entries.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
+            entries.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
             entries.setWordWrap(True)
             entries.itemClicked.connect(self._select_md_source)
             entries.itemActivated.connect(self._select_md_source)
-            open_source = command(
-                "Open Source", lambda _checked=False, source=entries: self._open_md_source(source.currentItem())
+            open_source = self._source_action(
+                link_icon, lambda _checked=False, source=entries: self._open_md_source(source.currentItem())
             )
-            card, layout = panel(title, paper=True, header_action=open_source)
             status = QLabel()
             status.setWordWrap(True)
+            status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             status_row = QHBoxLayout()
+            status_row.setSpacing(3)
             status_row.addWidget(status, 1)
             if provider == "nist":
                 status_row.addWidget(self.md_retry_sources)
-            layout.addLayout(status_row)
-            layout.addWidget(entries, 1)
+            elif provider == "openkim":
+                status_row.addWidget(self.md_retry_openkim)
+            card = MeamSourceCard(title, (open_source,), status_row, entries)
+            card.set_collapsed(False)
+            card.toggle.clicked.connect(lambda _checked=False, key=provider: self._toggle_md_source(key, sources))
             entries.currentItemChanged.connect(
                 lambda current, _previous, button=open_source: button.setEnabled(current is not None)
             )
             grid.addWidget(card, 0, column)
-            grid.setColumnStretch(column, 1)
             self.md_source_groups[provider] = entries, status, open_source
-        self.md_elements.selection_changed.connect(self._refresh_md_sources)
+            self.md_source_cards[provider] = card
+        self.md_elements.selection_changed.connect(self._md_source_elements_changed)
+
+    @staticmethod
+    def _source_action(icon, slot):
+        button = QToolButton()
+        button.setFixedSize(CONTROL_HEIGHT, CONTROL_HEIGHT)
+        button.setIconSize(QSize(15, 15))
+        button.setIcon(icon)
+        button.clicked.connect(slot)
+        return button
+
+    def _toggle_md_source(self, provider, sources):
+        card = self.md_source_cards[provider]
+        card.set_collapsed(not card.collapsed)
+        self.preferences.setValue(f"esen/md/sourceCollapsed/{provider}", card.collapsed)
+        sources.balance_columns()
+
+    def _md_source_elements_changed(self):
+        self._load_md_openkim()
+        self._refresh_md_sources()
+
+    def _load_md_openkim(self):
+        selected = frozenset(self.md_elements.rows)
+        if (self._disposed or not self.isVisible() or not selected or self.md_openkim_task is not None
+                or selected == self.md_openkim_elements):
+            return
+        self.md_openkim_elements = selected
+        self.md_openkim_sources = ()
+        self.md_openkim_failures = 0
+        self.md_openkim_task = self.executor.submit(load_openkim_catalog, selected)
+        self._refresh_md_sources()
+
+    def _retry_md_openkim(self):
+        self.md_openkim_elements = frozenset()
+        self._load_md_openkim()
 
     def _load_md_sources(self):
         if self.md_catalog_task is not None or self._disposed:
@@ -580,6 +727,15 @@ class EsenWorkspace(QDialog):
         self._refresh_md_sources()
 
     def _check_md_sources(self):
+        if self.md_openkim_task is not None and self.md_openkim_task.done():
+            task, self.md_openkim_task = self.md_openkim_task, None
+            if self.md_openkim_elements == self.md_elements.rows.keys():
+                try:
+                    self.md_openkim_sources, self.md_openkim_failures = task.result()
+                except Exception:
+                    self.md_openkim_failures = 1
+            self._load_md_openkim()
+            self._refresh_md_sources()
         if self.md_catalog_task is None or not self.md_catalog_task.done():
             return
         task, self.md_catalog_task = self.md_catalog_task, None
@@ -590,9 +746,12 @@ class EsenWorkspace(QDialog):
         self._refresh_md_sources()
 
     def _refresh_md_sources(self):
-        selected = self.md_elements.rows.keys()
+        selected = frozenset(self.md_elements.rows)
+        current_openkim = selected == self.md_openkim_elements
         self.md_retry_sources.setVisible(self.md_catalog_failed)
-        for provider, catalog in (("nist", self.md_nist_sources or ()), ("lammps", LAMMPS_MEAM)):
+        self.md_retry_openkim.setVisible(current_openkim and bool(self.md_openkim_failures))
+        for provider, catalog in (("nist", self.md_nist_sources or ()), ("lammps", LAMMPS_MEAM),
+                                  ("postech", POSTECH_MEAM), ("openkim", self.md_openkim_sources if current_openkim else ())):
             entries, status, open_source = self.md_source_groups[provider]
             matches = matching_sources(catalog, selected)
             previous = entries.currentItem()
@@ -616,6 +775,10 @@ class EsenWorkspace(QDialog):
                 message = "Loading NIST catalog…"
             elif not selected:
                 message = "Add elements to filter MEAM potentials."
+            elif provider == "openkim" and (self.md_openkim_task is not None or not current_openkim):
+                message = "Searching OpenKIM…"
+            elif provider == "openkim" and self.md_openkim_failures:
+                message = "{count} matches · retry OpenKIM" if matches else "OpenKIM search incomplete."
             elif not matches:
                 message = "No MEAM potentials cover all selected elements."
             elif len(matches) == 1:
@@ -901,6 +1064,16 @@ class EsenWorkspace(QDialog):
 
     def _localize_md(self, *_):
         self._size_command_buttons()
+        for provider, card in self.md_source_cards.items():
+            card.localize_toggle()
+            button = self.md_source_groups[provider][2]
+            action = translate("Open Source")
+            button.setAccessibleName(f"{action} ({card.title})")
+            button.setToolTip(action)
+        for button, action in ((self.md_retry_sources, "Retry NIST Catalog"),
+                               (self.md_retry_openkim, "Retry OpenKIM Search")):
+            button.setAccessibleName(translate(action))
+            button.setToolTip(translate(action))
         with QSignalBlocker(self.md_elements):
             self.md_elements.update_total()
         self._md_preview()

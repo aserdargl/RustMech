@@ -2,8 +2,10 @@
 
 from collections import Counter
 from concurrent.futures import Future
+from io import BytesIO
 import json
 from pathlib import Path
+import tarfile
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -17,6 +19,7 @@ from app_settings import PERIODIC_TABLE_DEFAULT_FONT_SIZE, PERIODIC_TABLE_FAMILY
 import esen_jobs as jobs
 import esen_md as md
 import esen_md_suite as md_suite
+import esen_meam_catalog as meam_catalog
 from esen_elements import AlloyElements
 from esen_md_project import PROJECT_FILE, load_md_project
 from esen_meam_catalog import parse_nist_catalog
@@ -29,6 +32,7 @@ from window_state import WindowStateStore
 @pytest.fixture(autouse=True)
 def offline_meam_catalog(monkeypatch):
     monkeypatch.setattr("esen_workspace.load_nist_catalog", tuple)
+    monkeypatch.setattr("esen_workspace.load_openkim_catalog", lambda _: ((), 0))
 
 
 @pytest.fixture
@@ -543,7 +547,8 @@ def test_meam_sources_follow_selected_elements_and_recover_from_network_error(tm
     nist, nist_status, open_nist = workspace.md_source_groups["nist"]
     lammps, lammps_status, open_lammps = workspace.md_source_groups["lammps"]
     try:
-        with patch.object(workspace.executor, "submit", side_effect=(unavailable, available)) as submit:
+        with patch.object(workspace, "_load_md_openkim"), \
+                patch.object(workspace.executor, "submit", side_effect=(unavailable, available)) as submit:
             workspace.show()
             app.processEvents()
             workspace._check_md_sources()
@@ -588,6 +593,140 @@ def test_meam_sources_follow_selected_elements_and_recover_from_network_error(tm
             assert submit.call_count == 2
     finally:
         workspace.dispose()
+
+
+def test_meam_source_columns_collapse_independently_and_restore(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    preferences = QSettings(str(tmp_path / "qt.ini"), QSettings.Format.IniFormat)
+    truba = SimpleNamespace(analysis_auth=lambda: None)
+    with patch("esen_workspace.QSettings", return_value=preferences):
+        first = EsenWorkspace(truba, history=tmp_path / "jobs")
+        try:
+            first.show()
+            app.processEvents()
+            assert tuple(first.md_source_cards) == ("nist", "lammps", "postech", "openkim")
+            postech = first.md_source_cards["postech"]
+            width = postech.width()
+            postech.toggle.click()
+            app.processEvents()
+            assert postech.width() < width
+            assert postech.property("esenCard") == "sourceCollapsed"
+            assert postech.toggle.arrowType() == Qt.ArrowType.RightArrow
+            assert postech.vertical_title.isVisible() and postech.vertical_title.text() == "POSTECH"
+            assert all(not control.isVisible() for control in first.md_source_groups["postech"])
+            assert first.md_source_cards["openkim"].header.isVisible()
+            for provider, card in first.md_source_cards.items():
+                button = first.md_source_groups[provider][2]
+                assert not button.text() and not button.icon().isNull() and button.accessibleName()
+                if not card.collapsed:
+                    card.toggle.click()
+            app.processEvents()
+            assert len({card.width() for card in first.md_source_cards.values()}) == 1
+        finally:
+            first.dispose()
+
+        restored = EsenWorkspace(truba, history=tmp_path / "jobs")
+        try:
+            restored.show()
+            app.processEvents()
+            assert all(card.collapsed for card in restored.md_source_cards.values())
+            postech = restored.md_source_cards["postech"]
+            postech.toggle.click()
+            app.processEvents()
+            assert postech.header.isVisible() and not postech.vertical_title.isVisible()
+            assert restored.md_source_groups["postech"][2].isVisible()
+            assert restored.md_source_cards["openkim"].collapsed
+        finally:
+            restored.dispose()
+
+
+def test_openkim_uses_archive_order_and_filters_incompatible_records(tmp_path, potentials, monkeypatch):
+    library, parameters = potentials
+    elements = frozenset({"Hf", "Nb"})
+    complete, spline, unavailable = [f"MEAM_LAMMPS_Example__MO_{i:012d}_001" for i in range(3)]
+    rows = [{"kimcode": record, "species": ["Hf", "Nb"]} for record in (complete, spline, unavailable)]
+
+    def read(url):
+        if url.startswith(meam_catalog.OPENKIM_QUERY):
+            return json.dumps(rows).encode()
+        record = Path(url).stem
+        if record == unavailable:
+            raise OSError("offline")
+        manifest = 'DRIVER_NAME "MEAM_LAMMPS__MD_249792265679_002"\nPARAMETER_FILES "elems.meam" '
+        manifest += '"lib.meam" "params.meam"\n)' if record == complete else '"params.meam.spline"\n)'
+        buffer = BytesIO()
+        with tarfile.open(fileobj=buffer, mode="w:xz") as archive:
+            for filename, data in {"CMakeLists.txt": manifest.encode(), "elems.meam": b"# order\nNb Hf\n",
+                                   "lib.meam": library.read_bytes(), "params.meam": parameters.read_bytes()}.items():
+                member = tarfile.TarInfo(f"{record}/{filename}")
+                member.size = len(data)
+                archive.addfile(member, BytesIO(data))
+        return buffer.getvalue()
+
+    monkeypatch.setattr(meam_catalog, "_read_source", read)
+    try:
+        sources, unavailable_count = meam_catalog.load_openkim_catalog(elements)
+        assert [source.record_id for source in sources] == [complete]
+        assert unavailable_count == 1
+        project = tmp_path / "project"
+        project.mkdir()
+        downloaded = meam_catalog.download_meam_source(sources[0], project)
+        assert downloaded.order == ("Nb", "Hf")
+        assert downloaded.library.read_bytes() == library.read_bytes()
+        assert downloaded.parameters.read_bytes() == parameters.read_bytes()
+    finally:
+        meam_catalog._openkim_pair.cache_clear()
+
+
+def test_openkim_results_follow_latest_element_selection(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    preferences = QSettings(str(tmp_path / "qt.ini"), QSettings.Format.IniFormat)
+    with patch("esen_workspace.QSettings", return_value=preferences):
+        workspace = EsenWorkspace(SimpleNamespace(analysis_auth=lambda: None), history=tmp_path / "jobs")
+    workspace.md_nist_sources = ()
+    old, latest = Future(), Future()
+    first_elements = frozenset(workspace.md_elements.rows)
+    current_elements = frozenset({"Ni", "Ti"})
+    stale = meam_catalog.MeamSource("Earlier result", first_elements, meam_catalog.OPENKIM, "old")
+    current = meam_catalog.MeamSource("Current result", current_elements, meam_catalog.OPENKIM, "new")
+    entries, status, open_source = workspace.md_source_groups["openkim"]
+    try:
+        with patch.object(workspace.executor, "submit", side_effect=(old, latest)) as submit:
+            workspace.show()
+            app.processEvents()
+            assert submit.call_args.args[1] == first_elements
+            for element in tuple(workspace.md_elements.rows):
+                workspace.md_elements.remove_element(element)
+            workspace.md_elements.add_element("Ni")
+            workspace.md_elements.add_element("Ti")
+            old.set_result(((stale,), 0))
+            workspace._check_md_sources()
+            assert submit.call_args.args[1] == current_elements
+            assert entries.count() == 0 and not open_source.isEnabled()
+            assert "Searching" in status.text()
+            latest.set_result(((current,), 0))
+            workspace._check_md_sources()
+            assert entries.count() == 1 and open_source.isEnabled()
+            assert entries.item(0).data(Qt.ItemDataRole.UserRole) == current
+    finally:
+        workspace.dispose()
+
+
+def test_postech_download_follows_published_order_instead_of_filename(tmp_path, potentials, monkeypatch):
+    source = next(source for source in meam_catalog.POSTECH_MEAM if source.name == "VMo.meam")
+    library, parameters = (path.read_bytes().replace(b"Nb", b"Mo").replace(b"Hf", b"V") for path in potentials)
+    attachment_path = "/index.php?module=file&act=procFileDownload&file_srl="
+    links = [(source.library, attachment_path + "1&sid=aa"), (source.name, attachment_path + "2&sid=bb")]
+    page = "".join(f'<a href="{link.replace("&", "&amp;")}">{label}</a>' for label, link in links)
+    responses = {source.url: page.encode(), meam_catalog.POSTECH + links[0][1]: library,
+                 meam_catalog.POSTECH + links[1][1]: parameters}
+    monkeypatch.setattr(meam_catalog, "_read_source", lambda url, **_: responses[url])
+    project = tmp_path / "project"
+    project.mkdir()
+    downloaded = meam_catalog.download_meam_source(source, project)
+    assert downloaded.order == ("Mo", "V")
+    assert downloaded.library.read_bytes() == library
+    assert downloaded.parameters.read_bytes() == parameters
 
 
 @pytest.mark.parametrize("provider", ("nist", "lammps"))

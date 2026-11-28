@@ -135,7 +135,13 @@ Find the MEAM library and parameters supplied together for your alloy.|Alaşım�
 NIST MEAM Potentials|NIST MEAM Potansiyelleri
 LAMMPS MEAM Potentials|LAMMPS MEAM Potansiyelleri
 Open Source|Kaynağı Aç
+Expand {source}|{source} sütununu aç
+Collapse {source}|{source} sütununu kapat
 Retry NIST Catalog|NIST Kataloğunu Yeniden Yükle
+Retry OpenKIM Search|OpenKIM Aramasını Yinele
+Searching OpenKIM…|OpenKIM aranıyor…
+OpenKIM search incomplete.|OpenKIM araması tamamlanamadı.
+{count} matches · retry OpenKIM|{count} eşleşme · OpenKIM aramasını yinele
 Add elements to filter MEAM potentials.|MEAM potansiyellerini filtrelemek için element ekleyin.
 NIST catalog unavailable.|NIST kataloğuna erişilemedi.
 Loading NIST catalog…|NIST kataloğu yükleniyor…
