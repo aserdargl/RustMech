@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 
 from PySide6.QtCore import QEvent, QRect, QSettings, QSignalBlocker, QSize, Qt, QTimer, QUrl
-from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel,
     QLayout, QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QPushButton,
@@ -45,11 +45,11 @@ QFrame[esenCard="paper"] { background: #FFFFFF; border: 1px solid #D5DBE2; borde
 #esenSection { color: #0F172A; font-size: 13px; padding: 0 5px; }
 #esenSourceTitle { color: #0F172A; font-size: 13px; }
 QFrame#esenSourceHeader[collapsed="true"] { background: transparent; border-color: transparent; }
-QToolButton#esenSourceToggle { background: transparent; border: 1px solid transparent; border-radius: 3px;
-                               padding: 0; min-height: 0; }
-QToolButton#esenSourceToggle:hover { background: #D2E1F2; }
-QToolButton#esenSourceToggle:pressed { background: #BBD3ED; }
-QToolButton#esenSourceToggle:focus { border-color: #2563EB; }
+QPushButton#esenSourceToggle { background: transparent; border: 1px solid transparent; border-radius: 3px;
+                               min-height: 0; }
+QPushButton#esenSourceToggle:hover { background: #D2E1F2; }
+QPushButton#esenSourceToggle:pressed { background: #BBD3ED; }
+QPushButton#esenSourceToggle:focus { border-color: #2563EB; }
 QFrame[esenCard="sourceCollapsed"] { background: #DCEBFA; border: 1px solid #B9CFE8; border-radius: 7px; }
 #esenWorkspace QPlainTextEdit, #esenWorkspace QListWidget {
     background: #FFFFFF; border: 1px solid #DCE3EC; border-radius: 3px;
@@ -57,6 +57,7 @@ QFrame[esenCard="sourceCollapsed"] { background: #DCEBFA; border: 1px solid #B9C
 #esenWorkspace QPlainTextEdit { font-family: Consolas; font-size: 12px; }
 #esenFieldLabel { color: #475569; font-size: 11px; }
 #esenWorkspace QPushButton { padding: 0 7px; }
+#esenWorkspace QPushButton#esenSourceToggle { padding: 0; }
 #mdCompositionDivider { background: #D5DBE2; border: none; }
 #mdPeriodicTable QToolButton { padding: 0; min-height: -1px; max-height: -1px; }
 #mdPeriodicTable QToolButton[elementFamily]::menu-indicator { image: none; width: 0; height: 0; }
@@ -151,6 +152,23 @@ def open_source_icon():
     return QIcon(icon)
 
 
+def source_toggle_icon(points_right):
+    icon = QPixmap(16, 16)
+    icon.setDevicePixelRatio(2)
+    icon.fill(Qt.GlobalColor.transparent)
+    tail, tip = (2.5, 5.5) if points_right else (5.5, 2.5)
+    chevron = QPainterPath()
+    chevron.moveTo(tail, 1)
+    chevron.lineTo(tip, 4)
+    chevron.lineTo(tail, 7)
+    with QPainter(icon) as painter:
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(QColor("#315B87"), 1.25, Qt.PenStyle.SolidLine,
+                            Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        painter.drawPath(chevron)
+    return QIcon(icon)
+
+
 class VerticalSourceLabel(QLabel):
     def paintEvent(self, event):
         with QPainter(self) as painter:
@@ -175,8 +193,8 @@ class MeamSourceCard(QFrame):
         self.heading = QLabel(title)
         self.heading.setObjectName("esenSourceTitle")
         self.vertical_title = VerticalSourceLabel(title)
-        self.toggle = QToolButton()
-        self.toggle.setObjectName("esenSourceToggle")
+        self.toggle = command("", role="esenSourceToggle")
+        self.toggle.setIconSize(QSize(8, 8))
         self.toggle.setFixedSize(21, CONTROL_HEIGHT - 4)
         self.toggle.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.toggle.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -224,7 +242,7 @@ class MeamSourceCard(QFrame):
         else:
             self.setMinimumWidth(0)
             self.setMaximumWidth(16777215)
-        self.toggle.setArrowType(Qt.ArrowType.RightArrow if collapsed else Qt.ArrowType.LeftArrow)
+        self.toggle.setIcon(source_toggle_icon(points_right=collapsed))
         self.localize_toggle()
         self.updateGeometry()
 
