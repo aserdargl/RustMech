@@ -210,7 +210,10 @@ class FolderPath(QStackedWidget):
         parts = path_type(folder).parts if folder else ()
         for index, part in enumerate(parts):
             if index and parts[index - 1] != "/":
-                self.parts.addWidget(QLabel("\\"))
+                separator = QLabel("\\", self.crumbs)
+                separator.ensurePolished()
+                separator.setFixedWidth(separator.fontMetrics().horizontalAdvance(separator.text()))
+                self.parts.addWidget(separator)
             name = part
             if part == "/":
                 name = "\\"
@@ -226,7 +229,8 @@ class FolderPath(QStackedWidget):
             crumb.setAutoRaise(True)
             crumb.setCursor(Qt.CursorShape.PointingHandCursor)
             crumb.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-            crumb.setFixedSize(crumb.fontMetrics().horizontalAdvance(name) + 2, 17)
+            crumb.ensurePolished()
+            crumb.setFixedSize(crumb.fontMetrics().horizontalAdvance(name), 17)
             if index == len(parts) - 1:
                 crumb.clicked.connect(self.edit_path)
             else:
