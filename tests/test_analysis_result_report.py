@@ -46,6 +46,9 @@ def test_legacy_grouped_fft_opens_numeric_excel_from_results_history(tmp_path, m
         try:
             assert book.sheetnames == ["Özet", "Analiz Ayarları", "Rijitlik Matrisi",
                                        "Elastik Sabitler", "Yükleme Durumları"]
+            assert next(book["Rijitlik Matrisi"].values) == (
+                "Component", *(f"{component} (MPa)" for component in COMPONENTS),
+            )
             assert book["Rijitlik Matrisi"]["B2"].value == 1000
             assert book["Rijitlik Matrisi"].freeze_panes == "A2"
             assert book["Rijitlik Matrisi"].auto_filter.ref == "A1:G7"
@@ -60,7 +63,7 @@ def test_legacy_grouped_fft_opens_numeric_excel_from_results_history(tmp_path, m
 def test_downloaded_thermal_keeps_flow_summary_and_temperature_data(tmp_path):
     (tmp_path / "thermal_summary.json").write_text('{"status":"completed","duration_s":3}')
     (tmp_path / "flow_summary.json").write_text('{"pressure_drop_Pa":34}')
-    (tmp_path / "temperature_history.csv").write_text("time_s,outlet_bulk_C\n3,38.25\n")
+    (tmp_path / "temperature_history.csv").write_text("time_s,outlet_bulk_C,inlet_mass_kg_s\n3,38.25,0.5\n")
     (tmp_path / "flow_metrics.csv").write_text("metric,value\npressure_drop_Pa,34\n")
     failed = tmp_path / "failed"
     failed.mkdir()
@@ -71,7 +74,9 @@ def test_downloaded_thermal_keeps_flow_summary_and_temperature_data(tmp_path):
     book = load_workbook(tmp_path / "Sonuclar.xlsx")
     try:
         assert book.sheetnames == ["Özet", "Sıcaklık Geçmişi", "Akış Metrikleri"]
-        assert book["Sıcaklık Geçmişi"]["B2"].value == 38.25
+        assert list(book["Sıcaklık Geçmişi"].values) == [
+            ("Time (s)", "Outlet bulk (°C)", "Inlet mass (kg/s)"), (3, 38.25, 0.5),
+        ]
         assert book["Akış Metrikleri"]["B2"].value == 34
         assert ("flow.pressure_drop_Pa", 34) in list(book["Özet"].values)
     finally:

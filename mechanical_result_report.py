@@ -4,6 +4,7 @@ import csv
 import json
 import logging
 import math
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -31,6 +32,15 @@ FRACTURE_METRICS = (
     ("step", "Fracture step"),
     ("load_factor", "Load factor at fracture"),
 )
+RESULT_UNITS = {
+    "s": "s", "mm": "mm", "m": "m", "n": "N", "pa": "Pa", "mpa": "MPa", "gpa": "GPa",
+    "j": "J", "w": "W", "k": "K", "c": "°C", "percent": "%", "pct": "%",
+    "mm2": "mm²", "mm3": "mm³", "m2": "m²", "m_s": "m/s", "m3_s": "m³/s", "kg_s": "kg/s",
+    "j_g": "J/g", "j_cm3": "J/cm³", "pa_m": "Pa/m", "1_m": "1/m",
+    "pa_s_m2": "Pa·s/m²", "pa_s2_m3": "Pa·s²/m³", "w_m2": "W/m²", "w_m2_k": "W/(m²·K)",
+    "k_w": "K/W",
+}
+RESULT_UNIT_SUFFIX = re.compile(rf"_({'|'.join(RESULT_UNITS)})\Z", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -113,6 +123,14 @@ def axis_label(header):
     if unit in {"mm", "N", "MPa", "J"}:
         return f"{name.replace('_', ' ').capitalize()} ({unit})"
     return header.replace("_", " ").capitalize()
+
+
+def result_column_label(header):
+    match = RESULT_UNIT_SUFFIX.search(header)
+    if match is None:
+        return header
+    name = header[:match.start()].replace("_", " ").capitalize()
+    return f"{name} ({RESULT_UNITS[match[1].lower()]})"
 
 
 def read_mechanical_report(folder, summary=None):
@@ -201,8 +219,9 @@ def write_result_workbook(target, sheets, curves=()):
                 worksheet.hide_gridlines(2)
                 worksheet.freeze_panes(1, 0)
                 worksheet.set_row(0, 32)
-                worksheet.write_row(0, 0, sheet.headers, header)
-                for column, heading in enumerate(sheet.headers):
+                headings = tuple(map(result_column_label, sheet.headers))
+                worksheet.write_row(0, 0, headings, header)
+                for column, heading in enumerate(headings):
                     width = min(34, max(16, len(str(heading)) + 4))
                     if sheet.headers == ("Parameter", "Value"):
                         width = 34 if column == 0 else 36

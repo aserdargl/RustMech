@@ -171,7 +171,8 @@ def read_analysis_report(folder, kind):
     if kind == "DAMASK FFT":
         from damask_fft import COMPONENTS
 
-        sheets.insert(0, ResultSheet("Stiffness matrix", "Rijitlik Matrisi", ("MPa", *COMPONENTS),
+        headings = ("Component", *(f"{component} (MPa)" for component in COMPONENTS))
+        sheets.insert(0, ResultSheet("Stiffness matrix", "Rijitlik Matrisi", headings,
                                      tuple((label, *row) for label, row in zip(COMPONENTS, report["stiffness_mpa"]))))
         if report["elastic_constants"]:
             sheets.insert(1, _metrics_sheet("Elastic constants", "Elastik Sabitler", report["elastic_constants"]))

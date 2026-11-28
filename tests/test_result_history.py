@@ -105,6 +105,7 @@ def test_mechanical_result_tabs_use_selected_saved_run(tmp_path, monkeypatch):
         dialog.datasheet.sheet.setCurrentIndex(1)
         model = dialog.datasheet.table.model()
         assert model.rowCount() == 3
+        assert model.headerData(2, Qt.Orientation.Horizontal) == "Force (N)"
         assert model.index(1, 2).data() == "15"
         dialog.datasheet.sheet.setCurrentIndex(3)
         assert dialog.datasheet.table.model().rowCount() == 100
@@ -114,7 +115,10 @@ def test_mechanical_result_tabs_use_selected_saved_run(tmp_path, monkeypatch):
         assert old_path.read_bytes() == original_excel
         with sampled_workbook.open("rb") as stream:
             exported = load_workbook(stream, read_only=True)
-            assert exported["Kuvvet-Yer Değ. (100 Nokta)"].max_row == 101
+            force_sheet = exported["Kuvvet-Yer Değ. (100 Nokta)"]
+            assert force_sheet.max_row == 101
+            assert next(force_sheet.values) == ("Gauge extension (mm)", "Force (N)")
+            assert force_sheet["B2"].value == 0
             exported.close()
 
         click_tab(2)

@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
     QStackedWidget, QTableView, QVBoxLayout, QWidget,
 )
 
-from mechanical_result_report import WORKBOOK_NAME, axis_label, workbook_for_result
+from mechanical_result_report import WORKBOOK_NAME, axis_label, result_column_label, workbook_for_result
 from studio_style import CONTROL_HEIGHT, CompactComboBox
 from ui_copy import configure_copying
 from ui_language import translate
@@ -29,7 +29,7 @@ class _ResultTableModel(QAbstractTableModel):
 
     def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):
         if orientation == Qt.Orientation.Horizontal and role == Qt.ItemDataRole.DisplayRole:
-            return translate(self.sheet.headers[section])
+            return translate(result_column_label(self.sheet.headers[section]))
         return super().headerData(section, orientation, role)
 
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):
