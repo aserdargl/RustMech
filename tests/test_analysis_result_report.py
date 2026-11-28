@@ -17,7 +17,7 @@ def test_legacy_grouped_fft_opens_numeric_excel_from_results_history(tmp_path, m
     folder = row / "fft"
     (doe / "matrix.csv").touch()
     (row / "experiment.json").write_text(json.dumps({"state": "Completed", "results": "/old/cluster/fft"}))
-    status = {"state": "complete", "settings": {"structure_name": "Gyroid"},
+    status = {"settings": {"structure_name": "Gyroid"},
               "load_cases": {"xx_plus": {"iterations": 8, "converged": True}}}
     (folder / "status.json").write_text(json.dumps(status))
     with (folder / "stiffness_mpa.csv").open("w", newline="") as stream:
@@ -36,6 +36,7 @@ def test_legacy_grouped_fft_opens_numeric_excel_from_results_history(tmp_path, m
                         lambda url: opened.append(url.toLocalFile()) or True)
     dialog = ResultHistoryDialog(results, lambda _: False, None)
     try:
+        dialog.table.selectRow(0)
         assert dialog.tabs.isTabEnabled(1)
         dialog.tabs.setCurrentIndex(1)
         dialog.datasheet.excel.click()

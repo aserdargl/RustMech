@@ -57,7 +57,7 @@ def report_kind(folder):
         if (folder / REPORTS[kind][0]).is_file():
             return kind
     report = read_json(folder / "status.json")
-    if report.get("state") == "complete" and (
+    if report.get("state") in (None, "complete") and (
         (folder / "stiffness_mpa.csv").is_file() or report.get("stiffness_mpa")
     ):
         return "DAMASK FFT"
@@ -112,7 +112,7 @@ def read_fft_result(folder):
     from damask_fft import COMPONENTS, directional_elastic_constants
 
     report = read_json(folder / "status.json")
-    if report.get("state") != "complete":
+    if report.get("state") not in (None, "complete"):
         raise ValueError("FFT solution is incomplete.")
     matrix_path = folder / "stiffness_mpa.csv"
     matrix = report.get("stiffness_mpa")

@@ -75,7 +75,7 @@ def _analysis_result(folder, *, name=None):
         (folder / "layer_damage.csv").is_file() or _entries(folder / "frames", "step_*.vtp")
     ):
         return _result(folder, marker, "Peridynamics", name=name)
-    if state == "complete" and ((folder / "stiffness_mpa.csv").is_file() or status.get("stiffness_mpa")):
+    if state in (None, "complete") and ((folder / "stiffness_mpa.csv").is_file() or status.get("stiffness_mpa")):
         return _result(folder, marker, "DAMASK FFT", name=name)
     return None
 
@@ -270,9 +270,6 @@ class ResultHistoryDialog(QDialog):
             if self._result_at_row(row).kind == "Mechanic":
                 self.table.selectRow(row)
                 break
-        else:
-            if self.table.rowCount():
-                self.table.selectRow(0)
 
     def _update_open_button(self):
         result = self._selected_result()
