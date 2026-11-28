@@ -177,8 +177,8 @@ class FolderPath(QStackedWidget):
         self.scroll.setStyleSheet("""
             QScrollArea#syncFolderPath { background: palette(base); border: 1px solid #A6B8CA; border-radius: 4px; }
             QScrollBar:horizontal { height: 5px; }
-            QToolButton#syncFolderPart { border: none; padding: 0; margin: 0; }
-            QToolButton#syncFolderPart:hover, QToolButton#syncFolderPart:focus { background: #D6E8FA; }
+            QToolButton#syncFolderPart { background: transparent; border: none; padding: 0; margin: 0; }
+            QToolButton#syncFolderPart:hover, QToolButton#syncFolderPart:focus { text-decoration: underline; }
         """)
         self.crumbs = QWidget()
         self.crumbs.setBackgroundRole(QPalette.ColorRole.Base)
