@@ -6,14 +6,17 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QAbstractItemView, QDialog, QHeaderView, QHBoxLayout, QLabel, QMessageBox, QPushButton,
     QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
-from analysis_result_report import REPORTS, read_analysis_report
-from mechanical_result_report import COMPLETED_STATUSES, read_mechanical_report
+from analysis_result_report import REPORTS, publish_analysis_workbook, read_analysis_report
+from mechanical_result_report import (
+    COMPLETED_STATUSES, WORKBOOK_NAME, publish_mechanical_workbook, read_mechanical_report,
+)
 from mechanical_result_tabs import ResultCarbonPlot, ResultDataSheet
 from studio_style import CONTROL_HEIGHT
 from ui_copy import configure_copying
@@ -249,7 +252,7 @@ class ResultHistoryDialog(QDialog):
         self.table.setSortingEnabled(True)
         self.table.sortItems(0, Qt.SortOrder.DescendingOrder)
         self.table.itemSelectionChanged.connect(self._update_open_button)
-        self.table.cellDoubleClicked.connect(lambda row, _: self._open_row(row))
+        self.table.cellDoubleClicked.connect(self._open_row_folder)
         history_layout.addWidget(self.table, 1)
         if not results:
             history_layout.addWidget(QLabel("No saved analysis results found."))
@@ -316,8 +319,26 @@ class ResultHistoryDialog(QDialog):
         self.run_label.setText(result.name)
         self._loaded_result = result
 
-    def _open_row(self, row):
-        self._open_result(self._result_at_row(row))
+    def _open_row_folder(self, row, _column):
+        result = self._result_at_row(row)
+        if result is None:
+            return
+        path = result.path
+        if path.is_dir():
+            if result.kind in REPORTS:
+                publish_analysis_workbook(path, result.kind)
+            elif result.kind == "Mechanic" and not (path / WORKBOOK_NAME).is_file():
+                publish_mechanical_workbook(path)
+            folder = path
+        elif path.is_file():
+            folder = path.parent
+        else:
+            folder = None
+        if folder is not None and QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder.absolute()))):
+            self.accept()
+            return
+        QMessageBox.warning(self, translate("Results"),
+                            translate("Cannot open saved result: {path}").format(path=path))
 
     def _open_result(self, result):
         if result is not None and self.open_result(result):

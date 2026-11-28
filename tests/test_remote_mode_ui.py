@@ -155,14 +155,26 @@ class RemoteModeUiTests(unittest.TestCase):
                         self.assertEqual(label.text(), status)
 
     def test_results_toolbar_opens_selected_history_run_and_restores_window(self):
+        from mechanical_result_report import WORKBOOK_NAME
         from result_history import SavedResult
 
         window = self.window
         root = Path(self.temp.name)
         history = [SavedResult(root / "latest", "latest", "Flow (CFD)", 2),
                    SavedResult(root / "earlier", "earlier", "Flow (CFD)", 1)]
+        latest = history[0].path
+        latest.mkdir()
+        (latest / "flow_summary.json").write_text("{}", encoding="utf-8")
+        workbook = latest / WORKBOOK_NAME
+
+        def open_folder(url):
+            self.assertEqual(Path(url.toLocalFile()), latest)
+            self.assertTrue(workbook.is_file())
+            return True
+
         with patch("result_history.discover_results", return_value=history), \
-                patch.object(window.flow_workspace, "load_directory") as load:
+                patch.object(window.flow_workspace, "load_directory") as load, \
+                patch("result_history.QDesktopServices.openUrl", side_effect=open_folder) as opened:
             window.result_history_button.click()
             dialog = window.result_history
             self.app.processEvents()
@@ -197,9 +209,11 @@ class RemoteModeUiTests(unittest.TestCase):
             dialog.table.sortItems(2, Qt.SortOrder.AscendingOrder)
             target = dialog.table.visualItemRect(dialog.table.item(1, 2)).center()
             QTest.mouseClick(dialog.table.viewport(), Qt.MouseButton.LeftButton, pos=target)
+            self.assertFalse(workbook.exists())
             QTest.mouseDClick(dialog.table.viewport(), Qt.MouseButton.LeftButton, pos=target)
-            self.assertEqual(load.call_count, 2)
-            load.assert_called_with(history[0].path)
+            opened.assert_called_once()
+            load.assert_called_once_with(history[1].path)
+            self.assertIsNone(window.result_history)
 
     def test_preview_failure_details_are_selectable_even_when_completion_is_immediate(self):
         from mesh_engine import preview_key
