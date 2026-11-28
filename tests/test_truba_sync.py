@@ -5,14 +5,16 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
-from PySide6.QtCore import QPoint, QSettings, Qt, QTimer
+from PySide6.QtCore import QPoint, QPointF, QSettings, Qt, QTimer
+from PySide6.QtGui import QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMenu, QToolButton
 
+from studio_style import STUDIO_STYLESHEET
 from truba_desktop import DesktopStatus
 from truba_jobs import HOST
 from truba_shared_session import DesktopSession
-from truba_sync import TrubaSession, TrubaSyncWindow
+from truba_sync import FolderPath, TrubaSession, TrubaSyncWindow
 from ui_language import LanguageManager
 
 
@@ -49,6 +51,36 @@ def click_folder(path, name):
     path.scroll.ensureWidgetVisible(crumb, 0, 0)
     assert path.childAt(crumb.mapTo(path, crumb.rect().center())) is crumb
     QTest.mouseClick(crumb, Qt.MouseButton.LeftButton)
+
+
+def test_folder_path_renders_neutral_text_and_scrolls_without_a_visible_bar(sync_window):
+    path = FolderPath("Local inputs")
+    path.setStyleSheet(STUDIO_STYLESHEET)
+    path.show_folder(r"E:\Results\MeshTest1\truba")
+    path.resize(130, path.height())
+    path.show()
+    try:
+        QApplication.processEvents()
+        viewport = path.scroll.viewport()
+        scrollbar = path.scroll.horizontalScrollBar()
+        assert scrollbar.value() == scrollbar.maximum() > 0
+        assert not scrollbar.isVisible()
+
+        image = viewport.grab().toImage()
+        colors = {image.pixelColor(x, y).getRgb()[:3]
+                  for x in range(image.width()) for y in range(image.height())}
+        assert len(colors) > 1
+        assert all(red == green == blue for red, green, blue in colors)
+
+        position = viewport.rect().center()
+        wheel = QWheelEvent(
+            QPointF(position), QPointF(viewport.mapToGlobal(position)), QPoint(), QPoint(0, 120),
+            Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False,
+        )
+        QApplication.sendEvent(viewport, wheel)
+        assert scrollbar.value() < scrollbar.maximum()
+    finally:
+        path.close()
 
 
 def test_activating_the_selected_analysis_reopens_its_three_folders(sync_window, tmp_path):

@@ -6,10 +6,11 @@ from stat import S_ISDIR, S_ISLNK
 
 from paramiko import SSHException
 from PySide6.QtCore import QDir, QEvent, QObject, QSize, QThread, QTimer, Qt, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QIcon, QPalette
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPalette
 from PySide6.QtWidgets import (
-    QDialog, QDialogButtonBox, QFileSystemModel, QFrame, QGroupBox, QHeaderView, QHBoxLayout, QLabel,
-    QLineEdit, QMenu, QPushButton, QScrollArea, QSplitter, QSizePolicy, QStackedWidget, QStyle,
+    QDialog, QDialogButtonBox, QFileSystemModel, QFrame, QGraphicsColorizeEffect, QGroupBox,
+    QHeaderView, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QScrollArea,
+    QSplitter, QSizePolicy, QStackedWidget, QStyle,
     QTableWidget, QTableWidgetItem, QToolButton, QToolTip, QTreeView, QTreeWidget, QTreeWidgetItem,
     QVBoxLayout, QWidget,
 )
@@ -189,14 +190,23 @@ class FolderPath(QStackedWidget):
         self.scroll = QScrollArea(widgetResizable=True)
         self.scroll.setObjectName("syncFolderPath")
         self.scroll.setAccessibleName(title)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.scroll.viewport().installEventFilter(self)
         self.scroll.setStyleSheet("""
             QScrollArea#syncFolderPath { background: palette(base); border: 1px solid #A6B8CA; border-radius: 4px; }
-            QScrollBar:horizontal { height: 5px; }
-            QToolButton#syncFolderPart { background: transparent; border: none; padding: 0; margin: 0; }
-            QToolButton#syncFolderPart:focus { color: #1E4D8D; }
+            QToolButton#syncFolderPart {
+                background: transparent; border: none; padding: 0; margin: 0;
+                color: #212121; text-decoration: none;
+            }
+            QToolButton#syncFolderPart:focus { color: #555555; }
+            QLabel { color: #212121; }
         """)
         self.crumbs = QWidget()
+        # Keep Windows text antialiasing from drawing colored edges on folder names.
+        grayscale = QGraphicsColorizeEffect(self.crumbs)
+        grayscale.setColor(QColor("#000000"))
+        self.crumbs.setGraphicsEffect(grayscale)
         self.crumbs.setBackgroundRole(QPalette.ColorRole.Base)
         self.crumbs.setAutoFillBackground(True)
         self.parts = QHBoxLayout(self.crumbs)
@@ -245,6 +255,7 @@ class FolderPath(QStackedWidget):
             crumb.setAutoRaise(True)
             crumb.setCursor(Qt.CursorShape.PointingHandCursor)
             crumb.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            crumb.installEventFilter(self)
             crumb.ensurePolished()
             crumb.setFixedSize(crumb.fontMetrics().horizontalAdvance(name), 17)
             if index == len(parts) - 1:
@@ -272,6 +283,18 @@ class FolderPath(QStackedWidget):
             self.setCurrentWidget(self.scroll)
 
     def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.Wheel and watched is self.scroll.viewport():
+            scrollbar = self.scroll.horizontalScrollBar()
+            if scrollbar.maximum():
+                pixels = event.pixelDelta()
+                angles = event.angleDelta()
+                delta = pixels.x() or pixels.y() or round((angles.x() or angles.y()) * scrollbar.singleStep() / 120)
+                scrollbar.setValue(scrollbar.value() - delta)
+                return True
+        if event.type() == QEvent.Type.FocusIn and isinstance(watched, QToolButton):
+            self.scroll.ensureWidgetVisible(watched, 0, 0)
+        if watched is not self.editor:
+            return super().eventFilter(watched, event)
         if event.type() == QEvent.Type.FocusOut and self.parts.count():
             QTimer.singleShot(0, self, self._leave_editor)
         elif event.type() == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape and self.parts.count():
