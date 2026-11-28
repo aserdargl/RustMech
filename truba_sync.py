@@ -479,7 +479,8 @@ class TrubaSyncWindow(QDialog):
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
-        self.job_table.currentCellChanged.connect(self._job_changed)
+        self.job_table.currentCellChanged.connect(lambda row, *_: self._select(row))
+        self.job_table.cellActivated.connect(lambda row, _column: self._select(row, reset_folders=True))
         jobs_layout.addWidget(self.job_table)
         splitter.addWidget(jobs)
         splitter.setSizes([290, 170])
@@ -627,14 +628,11 @@ class TrubaSyncWindow(QDialog):
         except OSError:
             return 0
 
-    def _job_changed(self, row, *_):
-        if 0 <= row < len(self.records) and self.records[row][0] != self.selected:
+    def _select(self, row, *, reload=False, reset_folders=False):
+        selection = self.records[row] if 0 <= row < len(self.records) else (None, {})
+        if reset_folders or selection[0] != self.selected:
             self.input_folder = self.output_folder = ""
             self.remote_folder = None
-        self._select(row)
-
-    def _select(self, row, *, reload=False):
-        selection = self.records[row] if 0 <= row < len(self.records) else (None, {})
         self.selected, record = selection
         self._show_local_files(record.get("local_directory", ""))
         auth = self.session.analysis_auth()

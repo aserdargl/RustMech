@@ -51,6 +51,40 @@ def click_folder(path, name):
     QTest.mouseClick(crumb, Qt.MouseButton.LeftButton)
 
 
+def test_activating_the_selected_analysis_reopens_its_three_folders(sync_window, tmp_path):
+    window = sync_window
+    run = tmp_path / "analysis"
+    output = run / "output"
+    output.mkdir(parents=True)
+    remote = "/arf/scratch/tester/RustMech/" + "a" * 32
+    registry = tmp_path / "jobs" / "analysis.json"
+    registry.parent.mkdir()
+    record = dict(host=HOST, username="tester", operation="mechanical", state="downloaded",
+                  local_directory=str(run), remote_directory=remote)
+    registry.write_text(json.dumps(record), encoding="utf-8")
+    with patch.object(window.remote, "show_folder") as show_remote:
+        window.session._status_changed(DesktopStatus(DesktopSession("tester", 10000, "a" * 64)))
+        window.refresh()
+        assert window.job_table.currentRow() == 0
+        window._apply_local_path("input_folder", window.input_path, str(tmp_path))
+        window._apply_local_path("output_folder", window.output_path, str(tmp_path))
+        window._set_remote_folder(remote + "/output")
+        assert window.input_path.folder == window.output_path.folder == str(tmp_path)
+        assert window.remote_path.folder == remote + "/output"
+
+        table = window.job_table
+        position = table.visualItemRect(table.item(0, 0)).center()
+        QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=position)
+        QTest.mouseDClick(table.viewport(), Qt.MouseButton.LeftButton, pos=position)
+
+        assert Path(window.inputs.file_model.filePath(window.inputs.rootIndex())) == run
+        assert Path(window.outputs.file_model.filePath(window.outputs.rootIndex())) == output
+        assert window.input_path.folder == str(run)
+        assert window.output_path.folder == str(output)
+        assert window.remote_path.folder == remote
+        show_remote.assert_called_with(window.session.analysis_auth(), remote, browse=False, reload=False)
+
+
 def test_sync_toggle_pauses_and_resumes_automatic_result_downloads(sync_window, tmp_path):
     window = sync_window
     session = window.session
