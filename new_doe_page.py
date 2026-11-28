@@ -905,8 +905,7 @@ class NewDoePage(QWidget):
         for title, op in OPERATIONS.items():
             self.operation.addItem(title, op)
         self.operation.setAccessibleName("Analysis Type")
-        operation_label = QLabel("Analysis")
-        operation_label.setBuddy(self.operation)
+        self.operation.setToolTip("Analysis Type")
         self.operation.setCurrentIndex(self.operation.findData("fft_solve"))
         self.inputs = QScrollArea()
         self.inputs.setWidgetResizable(True)
@@ -917,7 +916,7 @@ class NewDoePage(QWidget):
         operation_bar = QWidget()
         operation_row = QHBoxLayout(operation_bar)
         operation_row.setContentsMargins(0, 0, 0, 0)
-        operation_row.setSpacing(6)
+        operation_row.setSpacing(CONTROL_GAP)
         analysis_layout.addWidget(self.inputs, 1)
         self.variations = self.table(["Parameter", "Values"])
         self.variations.setAccessibleName("Variable Settings")
@@ -942,14 +941,13 @@ class NewDoePage(QWidget):
             self.settings_button.setChecked(True)
             input_buttons.idClicked.connect(self.input_tabs.setCurrentIndex)
             self.input_tabs.currentChanged.connect(lambda index: input_buttons.button(index).setChecked(True))
-        operation_row.addWidget(operation_label)
         operation_row.addWidget(self.operation)
         operation_row.addStretch()
         self.rename = QPushButton("Rename")
         self.rename.setObjectName("doeRenameButton")
         self.rename.setAutoDefault(False)
         self.rename.setProperty("managesLocalizedWidth", True)
-        self.rename.setFixedHeight(CONTROL_HEIGHT)
+        self.rename.setFixedSize(SELECTOR_BUTTON_WIDTH, CONTROL_HEIGHT)
         self.rename.setEnabled(False)
         self.rename.clicked.connect(self.open_rename)
         operation_row.addWidget(self.rename)
@@ -1000,7 +998,6 @@ class NewDoePage(QWidget):
                 control.valueChanged.connect(self.inputs_changed)
         else:
             settings_panel.setMinimumWidth(DEFAULT_SETTINGS_WIDTH)
-            settings_layout.addWidget(QLabel("Settings"))
             settings_layout.addWidget(self.analysis_settings, 1)
         self.apply_label = "Generate ML matrix" if sampling else "Apply"
         self.apply_button = QPushButton(self.apply_label)
@@ -1021,9 +1018,6 @@ class NewDoePage(QWidget):
             self.export_csv.setAutoDefault(False)
             self.export_csv.setEnabled(False)
             self.export_csv.clicked.connect(self.export_learning_results)
-        else:
-            matrix_layout.addWidget(QLabel("Experiment matrix"))
-            matrix_layout.addSpacing(2)
         self.preview = QTableView()
         self.preview.setAccessibleName("Experiment matrix")
         self.preview.setMinimumWidth(220)
@@ -1046,7 +1040,6 @@ class NewDoePage(QWidget):
             variables_layout = QVBoxLayout(variables_panel)
             variables_layout.setContentsMargins(0, 0, 0, 0)
             variables_layout.setSpacing(2)
-            variables_layout.addWidget(QLabel("Variable"))
             self.variations.setMinimumWidth(260)
             variables_layout.addWidget(self.variations, 1)
             # Keep the existing settings divider state and save the new divider separately.
@@ -1166,9 +1159,6 @@ class NewDoePage(QWidget):
     def showEvent(self, event):
         super().showEvent(event)
         self.size_operation()
-        rename_width = max(self.rename.fontMetrics().horizontalAdvance(label)
-                           for label in ("Rename", turkish("Rename"))) + 20
-        self.rename.setFixedWidth(max(SELECTOR_BUTTON_WIDTH, rename_width))
         command_width = max(button.fontMetrics().horizontalAdvance(label)
                             + (24 if button.menu() else 16)
                             for button in self.commands
@@ -1183,10 +1173,7 @@ class NewDoePage(QWidget):
         self.align_matrix_top()
 
     def align_matrix_top(self, *_):
-        if not self.sampling:
-            return
-        matrix_panel = self.preview.parentWidget()
-        if self.input_tabs.currentWidget() is self.variations:
+        if self.sampling and self.input_tabs.currentWidget() is self.variations:
             left_header = self.variations.horizontalHeader()
             top = left_header.mapTo(self.splitter, QPoint()).y()
             height = left_header.height()
@@ -1197,12 +1184,15 @@ class NewDoePage(QWidget):
             first = next(iter(self.sections.values()), None)
             if first is not None:
                 top += self.inputs.widget().layout().contentsMargins().top() + first.header_rect().top()
-        self.preview.horizontalHeader().setFixedHeight(height)
-        matrix_layout = matrix_panel.layout()
-        inset = max(0, top - matrix_panel.y() - self.preview.frameWidth())
-        if matrix_layout.contentsMargins().top() != inset:
-            matrix_layout.setContentsMargins(0, inset, 0, 0)
-            matrix_layout.activate()
+        tables = (self.preview,) if self.sampling else (self.variations, self.preview)
+        for table in tables:
+            table.horizontalHeader().setFixedHeight(height)
+            panel = table.parentWidget()
+            layout = panel.layout()
+            inset = max(0, top - panel.mapTo(self.splitter, QPoint()).y() - table.frameWidth())
+            if layout.contentsMargins().top() != inset:
+                layout.setContentsMargins(0, inset, 0, 0)
+                layout.activate()
 
     def size_operation(self):
         metrics = self.operation.fontMetrics()

@@ -50,7 +50,7 @@ class NewDoeTests(unittest.TestCase):
         for language in ("tr", "en"):
             self.window.language_manager.set_language(language)
             self.app.processEvents()
-            self.assertEqual(page.rename.height(), page.operation.height())
+            self.assertEqual(page.rename.size(), page.window().navigation.buttons.button(0).size())
             self.assertGreaterEqual(page.rename.width(), page.rename.fontMetrics().horizontalAdvance(page.rename.text()) + 16)
         page.operation.setCurrentIndex(page.operation.findData("mechanical"))
         factors = {factor.path[-1]: factor for factor in page.factors}
@@ -214,6 +214,7 @@ class NewDoeTests(unittest.TestCase):
         self.assertTrue(lhs.isVisible())
         self.assertTrue(lhs.input_tabs.tabBar().isHidden())
         self.assertEqual(lhs.settings_button.size(), lhs.variables_button.size())
+        self.assertEqual(lhs.rename.size(), lhs.settings_button.size())
         self.assertEqual(lhs.variables_button.accessibleName(), "Variable Settings")
         lhs.variables_button.setFocus()
         QTest.keyClick(lhs.variables_button, Qt.Key.Key_Space)
@@ -964,10 +965,10 @@ class NewDoeTests(unittest.TestCase):
         self.assertEqual(page.inputs.horizontalScrollBar().maximum(), 0)
         self.assertTrue(page.analysis_settings.isVisible())
         self.assertTrue(page.variations.isVisible())
-        label = next(label for label in page.operation.parentWidget().findChildren(QLabel)
-                     if label.buddy() is page.operation)
-        self.assertEqual(label.text(), "Analysis")
-        self.assertLess(label.geometry().right(), page.operation.x())
+        self.assertEqual(page.operation.toolTip(), "Analysis Type")
+        labels = {label.text() for label in page.findChildren(QLabel) if label.isVisible()}
+        self.assertTrue(labels.isdisjoint({"Settings", "Analysis", "Variable", "Experiment matrix"}))
+        self.assert_matrix_header_aligned(page, geometry)
         operation_bottom = page.operation.mapToGlobal(page.operation.rect().bottomLeft()).y()
         self.assertLess(operation_bottom, geometry.mapToGlobal(QPoint()).y())
         command_row = (page.run_settings, page.run, page.stop, page.open)

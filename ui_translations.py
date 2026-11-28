@@ -668,7 +668,7 @@ Run folder|Çalışma klasörü
 Results|Sonuçlar
 Test name|Test adı
 Test name prefix|Test adı öneki
-Rename|Yeniden adlandır
+Rename|Adını değiştir
 Rename samples|Numuneleri yeniden adlandır
 Fixed parameters|Sabit parametreler
 Variable parameters|Değişken parametreler
