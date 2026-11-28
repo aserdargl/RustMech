@@ -5,9 +5,7 @@ from decimal import Decimal
 import json
 from math import isfinite
 from time import monotonic
-from datetime import datetime
 from pathlib import Path
-from uuid import uuid4
 
 from PySide6.QtCore import QAbstractTableModel, QEvent, QModelIndex, QPoint, QSignalBlocker, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QIcon
@@ -23,11 +21,12 @@ from material_catalog import builtin_materials
 from material_library import MaterialCard
 from doe_planner import DoENavigation, SELECTOR_BUTTON_WIDTH
 from doe_studio import ExperimentWindow
+from file_dialog import choose_analysis_results_folder
 from learning_page import LearningPage
 from new_doe_operations import (FAMILY_PATH, MAX_ROWS, OPERATIONS, TYPE_PATH, explicit_numbers, launch, lhs_matrix,
                                 matrix, matrix_request, parameters, snapshot, structure_choices, structure_families,
                                 structure_levels, validate)
-from new_doe_report import (LEARNING_CSV_NAME, LEARNING_RUN_PREFIX, REPORT_OPTIONS_NAME, RESULT_OUTPUTS,
+from new_doe_report import (LEARNING_CSV_NAME, REPORT_OPTIONS_NAME, RESULT_OUTPUTS,
                             experiment_name, experiment_title, write_doe_report, write_learning_csv)
 from structure_library import ALL_STRUCTURES_BY_FAMILY, STRUCTURE_FAMILIES, resolve_family_and_name
 from studio_style import (COMBO_WIDTH, CONTROL_HEIGHT, CompactComboBox, CompactSpinBox, NumericLineEdit,
@@ -1628,24 +1627,14 @@ class NewDoePage(QWidget):
         self.save_draft()
 
     def start(self, *, remote=None, separate=True, batch_size=None, parallel_experiments=1):
-        from doe_studio import results_directory
         if not self.matrix_current or not self.rows or self.timer.isActive():
+            return
+        directory = choose_analysis_results_folder(self)
+        if directory is None:
             return
         controller = self.host.remote_controller
         if remote is None:
             remote = controller.requested
-        self.controller = controller if remote else None
-        self.grouped_remote = remote and not separate
-        self.separate_remote = remote and separate
-        if batch_size is None:
-            _, batch_size = self.run_options(self.operation.currentData())
-        self.batch_size = batch_size if self.separate_remote else 1
-        self.submission_size = 1
-        self.submitted_rows.clear()
-        self.pending_checks.clear()
-        self.remote_id = None
-        self.predecessor_job_id = None
-        self.stop_requested = False
         if remote:
             if controller.auth() is None:
                 self.status.setText(translate("Connect to TRUBA, then run the matrix again."))
@@ -1655,10 +1644,7 @@ class NewDoePage(QWidget):
             except ValueError as error:
                 self.status.setText(translate(str(error)))
                 return
-        prefix = LEARNING_RUN_PREFIX if self.sampling else "DoE_"
-        directory = results_directory() / (prefix + datetime.now().strftime("%Y%m%d_%H%M%S_") + uuid4().hex[:8])
         try:
-            directory.mkdir(parents=True)
             (directory / REPORT_OPTIONS_NAME).write_text(json.dumps({
                 "outputs": self.selected_outputs(),
                 "names": {experiment_name(i): name for i, name in enumerate(self.sheet.names, 1)},
@@ -1673,6 +1659,18 @@ class NewDoePage(QWidget):
         except OSError as error:
             self.status.setText(str(error))
             return
+        self.controller = controller if remote else None
+        self.grouped_remote = remote and not separate
+        self.separate_remote = remote and separate
+        if batch_size is None:
+            _, batch_size = self.run_options(self.operation.currentData())
+        self.batch_size = batch_size if self.separate_remote else 1
+        self.submission_size = 1
+        self.submitted_rows.clear()
+        self.pending_checks.clear()
+        self.remote_id = None
+        self.predecessor_job_id = None
+        self.stop_requested = False
         self.directory = directory
         self.index = self.failures = 0
         for i in range(len(self.rows)):

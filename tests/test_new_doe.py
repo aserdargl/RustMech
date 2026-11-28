@@ -390,9 +390,9 @@ class NewDoeTests(unittest.TestCase):
             job.result.return_value = str(output)
             return job
 
-        with patch("doe_studio.results_directory", return_value=Path(self.temp.name)), \
-                patch("new_doe_page.launch", side_effect=solve):
-            page.start(remote=False)
+        with patch("new_doe_page.launch", side_effect=solve):
+            self.select_run_target(page, "local").confirm.click()
+            self.assertEqual(page.directory, self.result_folder)
             for _ in range(3):
                 page.advance()
 
@@ -1114,11 +1114,57 @@ class NewDoeTests(unittest.TestCase):
             dialog.batch_size.setValue(batch_size)
         return dialog
 
+    def test_run_asks_for_a_folder_each_time_and_saves_to_the_selected_folder(self):
+        from file_dialog import ANALYSIS_RESULTS_FOLDERS
+        from new_doe_report import REPORT_NAME
+        from result_history import discover_results
+
+        page = self.page()
+        page.create()
+        root = Path(self.temp.name)
+        second = root / "Second run"
+        second.mkdir()
+        choices = ["", str(self.result_folder), "", str(second)]
+
+        def solve(_request, folder, _controller):
+            job = Mock()
+            job.done.return_value = True
+            job.result.return_value = str(folder)
+            return job
+
+        with patch("file_dialog.QFileDialog.getExistingDirectory", side_effect=choices) as picker, \
+                patch("new_doe_page.launch", side_effect=solve) as launch:
+            self.select_run_target(page, "local").confirm.click()
+            launch.assert_not_called()
+            self.assertIsNone(page.directory)
+            self.assertFalse(page.timer.isActive())
+
+            for folder in (self.result_folder, second):
+                self.select_run_target(page, "local").confirm.click()
+                self.assertEqual(page.directory, folder)
+                self.assertEqual(launch.call_args.args[1].parent, folder)
+                page.advance()
+                self.assertTrue((folder / "matrix.csv").is_file())
+                self.assertTrue((folder / REPORT_NAME).is_file())
+                if folder == self.result_folder:
+                    self.select_run_target(page, "local").confirm.click()
+                    self.assertEqual(launch.call_count, 1)
+                    self.assertEqual(page.directory, folder)
+            self.assertEqual(picker.call_count, 4)
+
+        folders = self.preferences.value(ANALYSIS_RESULTS_FOLDERS, [], type=list)
+        history = discover_results(root, root / "DoEResults", analysis_folders=map(Path, folders))
+        self.assertEqual({item.path for item in history if item.path.name == REPORT_NAME},
+                         {self.result_folder / REPORT_NAME, second / REPORT_NAME})
+
     def test_run_dialog_selects_target_for_the_matrix(self):
         page = self.page()
         page.create()
         controller = self.window.remote_controller
-        with patch("doe_studio.results_directory", return_value=Path(self.temp.name)), \
+        local_folder = Path(self.temp.name) / "Local run"
+        local_folder.mkdir()
+        with patch("file_dialog.QFileDialog.getExistingDirectory",
+                   side_effect=[str(self.result_folder), str(self.result_folder), str(local_folder)]), \
                 patch.object(controller, "auth", return_value=None) as auth, \
                 patch("new_doe_page.launch") as launch:
             dialog = self.select_run_target(page, "truba_matrix")
@@ -1139,6 +1185,7 @@ class NewDoeTests(unittest.TestCase):
             self.assertTrue(context.partition)
             self.select_run_target(page, "truba_matrix").confirm.click()
             self.assertIs(launch.call_args.args[2], controller)
+            self.assertEqual(launch.call_args.args[1], self.result_folder)
             self.assertTrue(page.truba_jobs_window.isVisible())
             self.assertFalse(controller.requested)
             record = page.directory / "truba" / "remote_job.json"
@@ -1151,6 +1198,7 @@ class NewDoeTests(unittest.TestCase):
             with patch.object(controller, "requested", True):
                 self.select_run_target(page, "local").confirm.click()
                 self.assertIsNone(launch.call_args.args[2])
+                self.assertEqual(page.directory, local_folder)
                 self.assertFalse(page.truba_jobs_window.isVisible())
                 page.cancel()
 

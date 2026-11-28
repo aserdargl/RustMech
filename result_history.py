@@ -145,9 +145,13 @@ def discover_results(root, doe_root, *, esen_root=None, remote_folders=(), analy
         candidates.append(result)
     for folder in remote_folders:
         candidates.append(_remote_result(folder))
+    doe_folders = list(_entries(doe_root))
     for folder in analysis_folders:
-        candidates.append(_analysis_result(folder) or _remote_result(folder / "TRUBA", name=folder.name))
-    for path in _entries(doe_root):
+        if (folder / "matrix.csv").is_file():
+            doe_folders.append(folder)
+        else:
+            candidates.append(_analysis_result(folder) or _remote_result(folder / "TRUBA", name=folder.name))
+    for path in doe_folders:
         if path.is_file() and path.suffix.lower() == ".csv":
             candidates.append(_result(path, path, "DoE"))
         elif (path / "matrix.csv").is_file():
