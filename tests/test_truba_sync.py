@@ -4,9 +4,9 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
-from PySide6.QtCore import QSettings, Qt, QTimer
+from PySide6.QtCore import QPoint, QSettings, Qt, QTimer
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QToolButton
+from PySide6.QtWidgets import QApplication, QMenu, QToolButton
 
 from truba_desktop import DesktopStatus
 from truba_shared_session import DesktopSession
@@ -66,13 +66,19 @@ def test_sync_local_pickers_show_nested_folders_without_a_saved_job(sync_window,
         assert button.geometry().left() > path.geometry().right()
         assert button.width() == button.height() == path.height() == 25
         assert view.parentWidget().layout().itemAt(0).widget().height() == 25
+        address = view.parentWidget().layout().itemAt(1).layout()
+        assert address.count() == 2
+        assert address.itemAt(1).widget() is button
 
-    input_choose = window.inputs.parentWidget().layout().itemAt(1).layout().itemAt(1).widget()
-    output_choose = window.outputs.parentWidget().layout().itemAt(1).layout().itemAt(1).widget()
-    with patch("truba_sync.QFileDialog.getExistingDirectory", side_effect=[str(inputs), str(outputs), ""]):
-        input_choose.click()
-        output_choose.click()
-        input_choose.click()
+    with patch("truba_sync.QFileDialog.getExistingDirectory", side_effect=[str(inputs), str(outputs), ""]) as pick:
+        window.input_button.click()
+        window.output_button.click()
+        window.input_button.customContextMenuRequested.emit(QPoint())
+        menu = window.input_button.findChild(QMenu)
+        assert menu.isVisible()
+        menu.hide()
+        menu.actions()[0].trigger()
+        assert pick.call_count == 3
     window.refresh_button.click()
 
     source = window.inputs.file_model

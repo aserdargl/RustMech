@@ -9,8 +9,8 @@ from PySide6.QtCore import QDir, QEvent, QObject, QSize, QThread, QTimer, Qt, QU
 from PySide6.QtGui import QDesktopServices, QIcon, QPalette
 from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QFileSystemModel, QFrame, QGroupBox, QHeaderView, QHBoxLayout, QLabel,
-    QLineEdit, QPushButton, QScrollArea, QSplitter, QSizePolicy, QStackedWidget, QStyle, QTableWidget, QTableWidgetItem,
-    QToolButton, QToolTip, QTreeView, QTreeWidget, QTreeWidgetItem,
+    QLineEdit, QMenu, QPushButton, QScrollArea, QSplitter, QSizePolicy, QStackedWidget, QStyle,
+    QTableWidget, QTableWidgetItem, QToolButton, QToolTip, QTreeView, QTreeWidget, QTreeWidgetItem,
     QVBoxLayout, QWidget,
 )
 
@@ -131,7 +131,8 @@ def _folder_button(icon, label, action):
     button.setFixedWidth(30)
     button.setToolTip(label)
     button.setAccessibleName(label)
-    button.clicked.connect(action)
+    if action is not None:
+        button.clicked.connect(action)
     return button
 
 
@@ -429,18 +430,14 @@ class TrubaSyncWindow(QDialog):
         self.remote.folder_activated.connect(self._set_remote_folder)
         self.input_path, self.input_button = self._add_column(
             columns, "Local inputs", self.inputs, "Open local inputs folder",
-            lambda: self._open_local_folder(self.input_path),
-            ("Choose local inputs folder",
-             lambda: self._choose_local_folder("input_folder", self.input_path, "Choose local inputs folder")),
+            chooser=("input_folder", "Choose local inputs folder"),
         )
         self.remote_path, self.remote_button = self._add_column(
             columns, "TRUBA files", self.remote, "Choose TRUBA folder", self._choose_remote_folder,
         )
         self.output_path, self.output_button = self._add_column(
             columns, "Local outputs", self.outputs, "Open local outputs folder",
-            lambda: self._open_local_folder(self.output_path),
-            ("Choose local outputs folder",
-             lambda: self._choose_local_folder("output_folder", self.output_path, "Choose local outputs folder")),
+            chooser=("output_folder", "Choose local outputs folder"),
         )
         self.input_path.editor.returnPressed.connect(lambda: self._apply_local_path("input_folder", self.input_path))
         self.input_path.folder_clicked.connect(lambda folder: self._apply_local_path("input_folder", self.input_path, folder))
@@ -491,8 +488,7 @@ class TrubaSyncWindow(QDialog):
         language_manager.changed.connect(self._language_changed)
         self._language_changed()
 
-    @staticmethod
-    def _add_column(splitter, title, view, button_label, open_folder, chooser=None):
+    def _add_column(self, splitter, title, view, button_label, open_folder=None, *, chooser=None):
         card = QFrame()
         card.setObjectName("syncFileCard")
         layout = QVBoxLayout(card)
@@ -511,14 +507,13 @@ class TrubaSyncWindow(QDialog):
         address.setSpacing(3)
         address.addWidget(path, 1)
         if chooser:
-            label, choose_folder = chooser
-            choose = QToolButton(text="…")
-            choose.setFixedSize(button.size())
-            choose.setObjectName("syncAddressButton")
-            choose.setAccessibleName(label)
-            choose.setToolTip(label)
-            choose.clicked.connect(choose_folder)
-            address.addWidget(choose)
+            attribute, label = chooser
+            menu = QMenu(button)
+            choose = menu.addAction(label, lambda: self._choose_local_folder(attribute, path, label))
+            button.clicked.connect(lambda: self._open_local_folder(path, choose))
+            button.setToolTip("Open in File Explorer. Right-click to choose a folder.")
+            button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            button.customContextMenuRequested.connect(lambda pos: menu.popup(button.mapToGlobal(pos)))
         address.addWidget(button)
         layout.addLayout(address)
         layout.addWidget(view)
@@ -534,6 +529,8 @@ class TrubaSyncWindow(QDialog):
         _style_dialog_buttons(self.folder_dialog.actions)
         for path in (self.input_path, self.remote_path, self.output_path):
             path.editor.setAccessibleDescription(translate("Enter a folder path. Use .. for the parent folder."))
+        for button in (self.input_button, self.output_button):
+            button.setAccessibleDescription(button.toolTip())
         self._update_remote_button(self.session.analysis_auth())
         self._update_hint()
 
@@ -628,12 +625,13 @@ class TrubaSyncWindow(QDialog):
             path.finish_edit()
 
     @staticmethod
-    def _open_local_folder(path):
+    def _open_local_folder(path, choose):
         folder = path.folder
-        if folder and QDesktopServices.openUrl(QUrl.fromLocalFile(folder)):
-            return
-        QToolTip.showText(path.mapToGlobal(path.rect().bottomLeft()),
-                          translate("Enter an existing local folder path."), path)
+        if not folder or not Path(folder).is_dir():
+            choose.trigger()
+        elif not QDesktopServices.openUrl(QUrl.fromLocalFile(folder)):
+            QToolTip.showText(path.mapToGlobal(path.rect().bottomLeft()),
+                              translate("Enter an existing local folder path."), path)
 
     def _apply_local_path(self, attribute, path, target=None):
         text = path.editor.text() if target is None else target
