@@ -225,7 +225,7 @@ class EsenWorkspace(QDialog):
         language = getattr(QApplication.instance(), "_rustmech_language", None)
         if language is not None:
             for button in (self.md_preview_button, self.md_prepare, self.md_run, self.md_open_run,
-                           self.md_retry_sources, self.md_pick_project,
+                           self.md_retry_sources, self.md_pick_project, *self.md_run_path_buttons,
                            *(button for _, _, button in self.md_source_groups.values()),
                            *self.md_file_buttons, *self.md_plan_buttons):
                 language.localize(button)
@@ -308,10 +308,10 @@ class EsenWorkspace(QDialog):
 
         self.md_project_path = QLineEdit(str(self.md_project_folder or ""))
         self.md_project_path.setReadOnly(True)
-        self.md_pick_project = command("Choose Folder…", self._choose_md_project)
+        self.md_pick_project = command("Folder", self._choose_md_project)
         file_rows.addWidget(self._form_label("Project Folder", self.md_project_path), 0, 0)
         file_rows.addWidget(self.md_project_path, 0, 1)
-        file_rows.addWidget(self.md_pick_project, 0, 2, 1, 2, Qt.AlignmentFlag.AlignLeft)
+        file_rows.addWidget(self.md_pick_project, 0, 2, Qt.AlignmentFlag.AlignLeft)
 
         self.md_file_buttons = []
         for row, (key, title) in enumerate((("library", "MEAM Library"), ("parameters", "MEAM Parameters")), 1):
@@ -320,7 +320,7 @@ class EsenWorkspace(QDialog):
             field.setText(str(self.preferences.value(f"esen/md/{key}", "")))
             field.setToolTip(field.text())
             setattr(self, f"md_{key}", field)
-            pick = command("Browse…", lambda _checked=False, k=key, label=title: self._pick_md_meam(k, label))
+            pick = command("Browse", lambda _checked=False, k=key, label=title: self._pick_md_meam(k, label))
             sources = command("Sources", hint="Find the MEAM library and parameters supplied together for your alloy.")
             menu = QMenu(sources)
             for label, url in (
@@ -426,6 +426,7 @@ class EsenWorkspace(QDialog):
         queue_index = self.md_queue.findData(self.preferences.value("esen/md/queue", jobs.DEFAULT_PARTITION))
         self.md_queue.setCurrentIndex(max(0, queue_index))
         self._form_row(form, "TRUBA Queue", self.md_queue)
+        self.md_run_path_buttons = []
         self.md_local_folder = self._md_run_path(form, "Local Run Folder", "localFolder", self._pick_md_run_folder)
         self.md_local_exe = self._md_run_path(form, "LAMMPS Executable", "localExecutable", self._pick_md_executable)
         self.md_local_exe.setPlaceholderText("Auto-detect LAMMPS on PATH")
@@ -494,7 +495,9 @@ class EsenWorkspace(QDialog):
         field = QLineEdit(self.preferences.value(f"esen/md/{key}", "", type=str))
         field.textChanged.connect(lambda text: self.preferences.setValue(f"esen/md/{key}", text))
         row.addWidget(field, 1)
-        row.addWidget(command("Browse…", picker))
+        browse = command("Browse", picker)
+        self.md_run_path_buttons.append(browse)
+        row.addWidget(browse)
         self._form_row(form, title, field, field_layout=row)
         return field
 
@@ -761,7 +764,7 @@ class EsenWorkspace(QDialog):
     def _build_md_plans(self):
         card, layout = panel("Saved MD Plans", paper=True)
         card.setMinimumWidth(220)
-        self.md_add_plan = command("Add Package…", self._add_md_plan)
+        self.md_add_plan = command("Add Package", self._add_md_plan)
         self.md_open_plan = command("Open Folder", self._open_md_plan)
         self.md_plan_buttons = (self.md_add_plan, self.md_open_plan)
         layout.addLayout(button_row(*self.md_plan_buttons))
@@ -823,7 +826,7 @@ class EsenWorkspace(QDialog):
         self._show_md_plan()
 
     def _add_md_plan(self):
-        folder = QFileDialog.getExistingDirectory(self, translate("Add Package…"))
+        folder = QFileDialog.getExistingDirectory(self, translate("Add Package"))
         if not folder:
             return
         try:
@@ -1143,7 +1146,8 @@ class EsenWorkspace(QDialog):
         self.md_local_note.setText(f"{status}\n{work}")
 
     def _size_command_buttons(self):
-        for group in (self.md_file_buttons, self.md_plan_buttons, (self.md_run, self.md_open_run)):
+        file_buttons = (self.md_pick_project, *self.md_file_buttons, *self.md_run_path_buttons)
+        for group in (file_buttons, self.md_plan_buttons, (self.md_run, self.md_open_run)):
             width = max(button.sizeHint().width() for button in group) + 2
             for button in group:
                 button.setFixedWidth(width)

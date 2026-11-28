@@ -66,7 +66,7 @@ Sampling TPMS particles…|TPMS parçacıkları örnekleniyor…
 Building peridynamic bonds…|Peridinamik bağlar oluşturuluyor…
 Peridynamic results saved.|Peridinamik sonuçlar kaydedildi.
 Saved MD Plans|Kayıtlı MD Planları
-Add Package…|Paket Ekle…
+Add Package|Paket Ekle
 Open folder|Klasörü aç
 Open Folder|Klasörü Aç
 Model Details|Model Ayrıntıları
@@ -99,7 +99,7 @@ Characteristic Grain Size|Karakteristik Tane Boyutu
 Atom count and composition counts are estimates until Atomsk builds the grain boundaries.|Atomsk tane sınırlarını oluşturana kadar atom sayıları tahminidir.
 Package Settings|Paket Ayarları
 Project Folder|Proje Klasörü
-Choose Folder…|Klasör Seç…
+Folder|Klasör
 Choose Project Folder|Proje Klasörünü Seç
 Choose an existing project folder.|Mevcut bir proje klasörü seçin.
 Invalid Molecular Dynamics project settings.|Molecular Dynamics proje ayarları geçersiz.
@@ -150,7 +150,7 @@ LAMMPS MEAM File Guide|LAMMPS MEAM Dosya Kılavuzu
 MEAM Element Order|MEAM Element Sırası
 Example: Hf Nb Ta Ti Zr|Örnek Hf Nb Ta Ti Zr
 Enter the element order used by indices in the MEAM parameter file.|MEAM parametre dosyasındaki indekslerin izlediği element sırasını yazın.
-Browse…|Gözat…
+Browse|Gözat
 MEAM files (*.meam);;All files (*)|MEAM dosyaları (*.meam);;Tüm dosyalar (*)
 Preview Model|Modeli Önizle
 TRUBA Submission|TRUBA’ya Gönderim
