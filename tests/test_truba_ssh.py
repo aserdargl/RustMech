@@ -1,11 +1,14 @@
 """Authentication reuse, session ownership and failed-exchange behavior."""
+import os
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock, patch
 
 import paramiko
+from truba_credentials import CredentialStore
 from truba_jobs import RemoteAuth, SSHJobs
-from truba_ssh import (register_session, unregister_session, close_owned_sessions)
+from truba_ssh import close_owned_sessions
 
 
 class SharedSshTests(unittest.TestCase):
@@ -26,19 +29,6 @@ class SharedSshTests(unittest.TestCase):
             client.close.assert_not_called()
             close_owned_sessions()
             client.close.assert_called_once()
-
-    def test_panel_connection_is_borrowed_without_authenticating_or_closing(self):
-        client = MagicMock()
-        register_session(self.auth.username, self.auth.password, client)
-        try:
-            with patch('truba_ssh.paramiko.SSHClient') as create:
-                with SSHJobs(self.auth).connect() as connected:
-                    self.assertIs(connected, client)
-                close_owned_sessions()
-                create.assert_not_called()
-                client.close.assert_not_called()
-        finally:
-            unregister_session(self.auth.username, client)
 
     def test_rejected_authentication_is_not_retried(self):
         client = MagicMock()
@@ -81,3 +71,22 @@ class SharedSshTests(unittest.TestCase):
             with SSHJobs(self.auth).connect() as client:
                 self.assertIs(client, second)
             self.assertEqual(create.call_count, 2)
+
+
+class StoredCredentialTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Windows DPAPI")
+    def test_encrypted_roundtrip_tamper_and_forget(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        directory = temp.name
+        credentials = CredentialStore(directory)
+        credentials.save("different-user", "secret-şifre")
+        raw = credentials.path.read_bytes()
+        self.assertNotIn(b"secret", raw)
+        self.assertNotIn(b"different-user", raw)
+        self.assertEqual(CredentialStore(directory).load(), ("different-user", "secret-şifre"))
+        credentials.path.write_bytes(raw[:-5] + b"wrong")
+        with self.assertRaises(OSError):
+            credentials.load()
+        credentials.forget()
+        self.assertIsNone(credentials.load())

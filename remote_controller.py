@@ -259,7 +259,6 @@ class RemoteController(QObject):
         self.status.setFixedHeight(64)
         self.status.setAlignment(Qt.AlignmentFlag.AlignTop)
         advanced_layout.addWidget(self.status)
-        self.scroll = panel
         panel.setObjectName("trubaRemoteControls")
         self.resource_panel = panel
         self.advanced_panel = advanced

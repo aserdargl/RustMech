@@ -31,12 +31,6 @@ QLabel:disabled { color: #808080; }
     color: #0F172A; font-size: 14px; padding: 0 6px;
 }
 #brandSubtitle, #unitBadge { color: #475569; font-size: 12px; }
-#trubaConnectionBadge { color: #475569; background: #EEF2F6; border-radius: 4px; margin: 5px 0; padding: 2px 9px; }
-#trubaConnectionBadge[state="connected"] { color: #FFFFFF; background: #166534; }
-#trubaConnectionBadge[state="disconnected"] { color: #FFFFFF; background: #B91C1C; }
-#trubaConnectionBadge[state="pending"], #trubaConnectionBadge[state="warning"] {
-    color: #92400E; background: #FDE68A;
-}
 #sidebarPanel { background: #F5F5F3; border: 1px solid #CBD5E1; border-radius: 2px; }
 #scrollFields, #doeWorkspace { background: #F5F5F3; }
 QMainWindow#doeStudioWindow, QMainWindow#doeTrubaJobsWindow { background: #F5F5F3; }
@@ -351,10 +345,4 @@ QTabBar::tab:selected, #setupTabs QTabBar::tab:selected { background: #BFDBFE; c
 
 #esenWorkspaceTabs QTabBar::tab {
     border-top-left-radius: 2px; border-top-right-radius: 2px;
-}
-
-#trubaTabs::pane { background: #FCFCFB; border: 1px solid #D5DBE2; border-radius: 7px; top: 0; }
-QTabBar#trubaTabBar { background: #E8EDF4; }
-QTabBar#trubaTabBar::tab, QTabBar#trubaTabBar::tab:selected {
-    min-height: 27px; padding: 0 13px; border: none; font-weight: 400;
 }

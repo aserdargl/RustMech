@@ -750,8 +750,7 @@ class RemoteModeUiTests(unittest.TestCase):
             self.assertEqual(restored.context().walltime, '04:00:00')
         finally:
             restored.shutdown()
-            restored.scroll.deleteLater()
-            restored.advanced_panel.deleteLater()
+            restored.resource_window.deleteLater()
 
     def test_session_controls_are_explicit_and_enter_only_commits_field(self):
         self.assertEqual(self.controller.controls['partition'].currentData(), 'auto')
@@ -841,7 +840,7 @@ class RemoteModeUiTests(unittest.TestCase):
                 fetch.assert_not_called()
             finally:
                 restored.shutdown()
-                restored.scroll.deleteLater()
+                restored.resource_window.deleteLater()
 
     def test_saved_resource_session_restores_without_contacting_truba(self):
         from concurrent.futures import Future
@@ -871,7 +870,7 @@ class RemoteModeUiTests(unittest.TestCase):
                 self.assertEqual(json.loads(self.preferences.value('remote/context'))['partition'], 'auto')
             finally:
                 restored.shutdown()
-                restored.scroll.deleteLater()
+                restored.resource_window.deleteLater()
 
     def test_expanded_truba_panel_keeps_geometry_after_hide_show(self):
         panel = self.controller.resource_window

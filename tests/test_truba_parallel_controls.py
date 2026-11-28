@@ -43,8 +43,7 @@ class ParallelControlTests(unittest.TestCase):
                 fetch.assert_not_called()
             finally:
                 restored.shutdown()
-                restored.scroll.deleteLater()
-                restored.advanced_panel.deleteLater()
+                restored.resource_window.deleteLater()
 
     # Qt's offscreen platform reports a frame origin that disagrees with the
     # saved normal geometry, so a hide/show cycle shifts the panel there only.

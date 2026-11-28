@@ -1,40 +1,19 @@
 # TRUBA bağlantısı
 
-VPN'i açın, RustMech üst çubuğundaki **TRUBA** düğmesine basın ve kendi
-TRUBA kullanıcı adınız ile şifrenizi girin. **Connect** düğmesine açıkça
-basılmadan bağlantı başlamaz; alanlarda Enter yalnızca düzenlemeyi tamamlar.
-**Show password** ile yazdığınız şifreyi kontrol edebilirsiniz. Panel gizlenince
-veya bağlantı başlatılınca şifre yeniden maskelenir. Bu tercih kaydedilmez.
-Hedef `172.16.6.15:22` adresidir. İlk bağlantıda sunucu parmak izini TRUBA'nın
-güvenilir bilgileriyle doğrulayıp onaylayın. Değişen sunucu anahtarları reddedilir.
+RustMech üst çubuğundaki **HPC** düğmesi TRUBA Desktop'ın bağlantı
+ayarlarını açar. **Connect** düğmesi TRUBA Desktop'tan kayıtlı VPN profili
+ve SSH hesabıyla bağlanmasını ister. VPN ve SSH ayarları TRUBA Desktop'ta
+yönetilir. RustMech, aynı Windows hesabında açık olan TRUBA ARF oturumunu
+analiz göndermek ve sonuçları almak için kullanır.
 
-Başarılı kimlik doğrulamasından sonra üst çubuktaki düğme yeşil **Connected**
-olur. Bağlantı kaybında normal görünümüne döner; VPN/network kayıplarında
-yeniden bağlanmayı dener. Yanlış şifre sürekli tekrar denenmez.
-**Disconnect** veya RustMech'ten çıkış bağlantıyı durdurur.
+**RustMech SYNC** penceresinde analiz kayıtlarını ve sonuç klasörlerini
+açabilirsiniz. **SYNC** anahtarı otomatik sonuç indirmeyi duraklatır ve
+yeniden başlatır. Kuyruktaki işler ve bağlantının kendisi TRUBA Desktop'ta
+yönetilir.
 
-**Remember password for this Windows user** isteğe bağlıdır ve yalnızca
-başarılı girişten sonra kaydeder. Bilgiler Windows DPAPI'nin kullanıcı kapsamıyla
-şifrelenerek `%LOCALAPPDATA%\RustMech\TRUBA\credentials.dpapi` dosyasına
-yazılır. Şifre program dizinine, settings.json'a veya dağıtım paketine yazılmaz.
-Başka bir Windows kullanıcısı kopyalanan dosyayı çözemez. Aynı Windows hesabını
-kullanan kişiler kayıtlı girişi kullanabilir; ortak bilgisayarda ayrı Windows
-hesapları kullanın veya şifre hatırlamayı kapatın.
-
-Kutucuğu kapatmak kaydı siler. Sunucu anahtarları aynı kullanıcı dizinindeki `known_hosts`
-dosyasında saklanır. Pencere boyutu ve konumu mevcut kullanıcı tercihlerine tabidir.
-
-Arayüz Paramiko kullanır (`requirements-truba.txt`); yerel SSH anahtarlarını
-veya SSH Agent'ı kullanmaz. Eski manuel yardımcı PowerShell betikleri arayüzden
-çağrılmaz; kullanılacaksa açıkça `-Username kendi_kullanici_adiniz` ister ve her
-TRUBA kullanıcı adı için ayrı yerel SSH anahtarı kullanır.
-
-Bağlantı durumunda sunucu parmak izi onayı, kullanıcı doğrulaması, şifre reddi,
-şifreyle girişin desteklenmemesi, zaman aşımı ve SSH görüşmesi hataları ayrı
-gösterilir. Sunucu kimliği onaylanmadan kullanıcı doğrulaması başlamaz.
-SSH görüşmesi hatalarında yalnız hata sınıfı gösterilir; şifreler veya ham
-sunucu hata metinleri kaydedilmez. WinSCP ile karşılaştırmak için SFTP,
-`172.16.6.15`, port `22` ve aynı TRUBA hesabını kullanın.
+Eski RustMech kurulumundan kalan şifreli kayıtlar, bunları kullanan komut
+satırı doğrulama araçları için okunabilir. Manuel PowerShell yardımcıları
+çalıştırılırken `-Username kendi_kullanici_adiniz` belirtilir.
 
 ## Kratos kullanıcı kurulumu
 
@@ -67,12 +46,7 @@ süre, bellek ve çekirdek sayısını hesabınızın sınırlarına göre düze
 Hesap alanı boşsa bağlanan kullanıcı adı kullanılır. OpenMP kullanılır;
 çok düğümlü MPI gönderimi yapılmaz.
 
-Bağlantı yöntemi **Auto** ise açık RustMech SSH oturumu veya bu Windows
-kullanıcısının kayıtlı girişi kullanılır. Bunlar yoksa TRUBA için WinSCP'de
-kayıtlı oturum kullanılır. Birden çok oturum varsa adını Kratos panelindeki
-WinSCP alanına yazın. WinSCP'nin açık kalması yeterli değildir: yeni SSH/SFTP
-oturumları için VPN'in ve kayıtlı girişin çalışması gerekir. RustMech WinSCP
-parolasını okumaz veya kendi dosyalarına kopyalamaz.
+RustMech arayüzünden göndermek için önce TRUBA Desktop'ta ARF oturumunu açın.
 
 **Run analysis** mevcut HEX8/TET4 ağını değiştirmeden MDPA'ya aktarır,
 benzersiz `/arf/scratch/<kullanıcı>/RustMech/<kimlik>` dizinine yükler ve `sbatch`

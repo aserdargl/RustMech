@@ -4,7 +4,6 @@ from __future__ import annotations
 import csv
 import json
 import copy
-import math
 import os
 import time
 from analysis_process import AnalysisProcess
@@ -34,7 +33,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from model import ROOT, Settings, validate_geometry
+from model import ROOT, Settings
 from studio_style import ActionFlowLayout, CONTROL_HEIGHT
 from structure_library import resolve_family_and_name
 

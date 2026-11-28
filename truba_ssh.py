@@ -1,7 +1,7 @@
 """Process-local SSH reuse; never repeat authentication for each queue poll.
 
-The connection panel owns registered clients. Standalone tools own their pooled
-clients. No credentials or session handles are written to disk by this module.
+RustMech uses the session provided by TRUBA Desktop. Standalone tools can
+reuse a direct SSH client for the lifetime of their process.
 """
 import atexit
 from contextlib import contextmanager
@@ -25,40 +25,11 @@ _lock = RLock()
 _sessions = {}
 
 
-def register_session(username, password, client):
-    with _lock:
-        previous = _sessions.get(username)
-        if previous and previous[1] is not client and previous[2]:
-            previous[1].close()
-        _sessions[username] = (password, client, False)
-
-
-def unregister_session(username, client):
-    with _lock:
-        previous = _sessions.get(username)
-        if previous and previous[1] is client:
-            del _sessions[username]
-
-
-def active_session_client(auth):
-    """Return the connection panel's authenticated client without opening SSH."""
-    if isinstance(auth, DesktopSession):
-        return DesktopSSHClient(auth)
-    with _lock:
-        cached = _sessions.get(auth.username)
-        if cached and cached[0] == auth.password and not cached[2]:
-            transport = cached[1].get_transport()
-            if transport is not None and transport.is_active() and transport.is_authenticated():
-                return cached[1]
-    raise ConnectionError("Connect through RustMech's TRUBA button first.")
-
-
 def close_owned_sessions():
     with _lock:
-        for username, (_, client, owned) in list(_sessions.items()):
-            if owned:
-                client.close()
-                del _sessions[username]
+        for _, client in _sessions.values():
+            client.close()
+        _sessions.clear()
 
 
 @contextmanager
@@ -74,8 +45,7 @@ def ssh_connection(auth):
         if not (cached and cached[0] == auth.password and transport is not None
                 and transport.is_active() and transport.is_authenticated()):
             if cached:
-                if cached[2]:
-                    cached[1].close()
+                cached[1].close()
                 del _sessions[auth.username]
             client = paramiko.SSHClient()
             known = state_directory() / 'known_hosts'
@@ -89,7 +59,7 @@ def ssh_connection(auth):
             except BaseException:
                 client.close()
                 raise
-            cached = (auth.password, client, True)
+            cached = (auth.password, client)
             _sessions[auth.username] = cached
     try:
         yield cached[1]
@@ -101,8 +71,7 @@ def ssh_connection(auth):
             with _lock:
                 if _sessions.get(auth.username) is cached:
                     del _sessions[auth.username]
-                if cached[2]:
-                    cached[1].close()
+                cached[1].close()
         raise
 
 

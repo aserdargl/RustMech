@@ -369,13 +369,7 @@ STL resolution (mm)|STL çözünürlüğü (mm)
 STL surface resolution must be positive and finite (mm).|STL yüzey çözünürlüğü pozitif ve sonlu olmalıdır (mm).
 Surface sampling spacing in mm, independent of FE element size. Leave empty or enter auto for automatic resolution. Auto fills in the current automatically calculated value.|SE eleman boyutundan bağımsız yüzey örnekleme aralığı (mm). Otomatik çözünürlük için boş bırakın veya auto yazın. Otomatik düğmesi, hesaplanan güncel değeri alana yazar.
 Cancelling resource session; waiting for Slurm to release resources…|Kaynak oturumu iptal ediliyor; Slurm kaynaklarının bırakılması bekleniyor…
-Connect with the account that owns this job, or save its credentials to cancel.|İptal için işin sahibi olan hesapla bağlanın veya o hesabın giriş bilgilerini kaydedin.
 Saved job states · Cancel uses the connected or saved owning account.|Kayıtlı iş durumları · İptal, bağlı veya kayıtlı iş sahibi hesabını kullanır.
-Cancelling remote job; waiting for confirmation…|Uzak iş iptal ediliyor; sunucu teyidi bekleniyor…
-Cancellation failed: authentication rejected. Reconnect with valid credentials and retry.|İptal başarısız: giriş bilgileri reddedildi. Geçerli bilgilerle yeniden bağlanıp tekrar deneyin.
-Cancellation failed: connection lost. Check VPN, reconnect and retry.|İptal başarısız: bağlantı kesildi. VPN'i kontrol edin, yeniden bağlanıp tekrar deneyin.
-Cancellation not confirmed. The saved job is kept; reconnect and retry.|İptal doğrulanamadı. İş kaydı korundu; yeniden bağlanıp tekrar deneyin.
-Remote job stopped; removed from pending jobs.|Uzak iş durdu; bekleyen işler listesinden kaldırıldı.
 Operation progress|İşlem ilerlemesi
 Percentage of completed analysis stages|Tamamlanan analiz aşamalarının yüzdesi
 Reading imported geometry…|İçe aktarılan geometri okunuyor…
@@ -397,7 +391,6 @@ Exporting thermal regions and case files…|Isıl bölgeler ve analiz dosyaları
 Checking thermal solver runtime…|Isıl çözücü çalışma ortamı kontrol ediliyor…
 Splitting regions, checking mesh and solving heat transfer…|Bölgeler ayrılıyor, mesh kontrol ediliyor ve ısı transferi çözülüyor…
 Processing temperature history and thermal results…|Sıcaklık geçmişi ve ısıl sonuçlar işleniyor…
-Checking TRUBA resource limits…|TRUBA kaynak sınırları kontrol ediliyor…
 Finding planar faces and validating geometry…|Düzlemsel yüzeyler bulunuyor ve geometri doğrulanıyor…
 Language|Dil
 Interface language|Arayüz dili
@@ -788,7 +781,6 @@ Remote compute|Uzak hesaplama
 Connection|Bağlantı
 Resources|Kaynaklar
 Server and VPN|Sunucu ve VPN
-Credentials and password storage|Kimlik bilgileri ve parola
 Connection settings|Bağlantı ayarları
 CPU, RAM and resource session|CPU, RAM ve kaynak oturumu
 Advanced · remote runtime|Gelişmiş · Uzak çalışma ortamı
@@ -797,33 +789,12 @@ Username|Kullanıcı adı
 TRUBA username|TRUBA kullanıcı adı
 Password|Parola
 Show password|Parolayı göster
-Remember password for this Windows user|Bu Windows kullanıcısı için parolayı hatırla
 Connect|Bağlan
 Connected|Bağlı
 Working|Çalışıyor
 Disconnect|Bağlantıyı kes
 Disconnected|Bağlı değil
 Connecting...|Bağlanıyor...
-Connected to TRUBA|TRUBA bağlantısı kuruldu
-Disconnecting...|Bağlantı kesiliyor...
-Enter your TRUBA username and password.|TRUBA kullanıcı adınızı ve parolanızı girin.
-Connected to TRUBA. Password could not be saved for this Windows user.|TRUBA bağlantısı kuruldu. Parola bu Windows kullanıcısı için kaydedilemedi.
-Saved credentials could not be removed.|Kayıtlı kimlik bilgileri silinemedi.
-Saved credentials cannot be read by this Windows user. Enter your credentials again.|Bu Windows kullanıcısı kayıtlı kimlik bilgilerini okuyamıyor. Bilgilerinizi yeniden girin.
-Saved credentials belong to this Windows account. Use separate Windows accounts on shared computers.|Kayıtlı kimlik bilgileri bu Windows hesabına aittir. Ortak bilgisayarlarda ayrı Windows hesapları kullanın.
-Verify TRUBA server identity|TRUBA sunucu kimliğini doğrulayın
-First connection to this server. Verify this fingerprint with TRUBA before accepting:|Bu sunucuya ilk bağlantı. Kabul etmeden önce parmak izini TRUBA ile doğrulayın:
-SSH server reached. Waiting for you to verify the server fingerprint in the confirmation window.|SSH sunucusuna ulaşıldı. Onay penceresinde sunucu parmak izini doğrulamanız bekleniyor.
-Server identity verified. Checking username and password...|Sunucu kimliği doğrulandı. Kullanıcı adı ve parola denetleniyor...
-Server identity was not approved. Click Connect to review the fingerprint again.|Sunucu kimliği onaylanmadı. Parmak izini yeniden incelemek için Bağlan'a tıklayın.
-This server does not accept password login for this account. Check the login method used in WinSCP.|Sunucu bu hesap için parola ile girişi kabul etmiyor. WinSCP giriş yöntemini kontrol edin.
-SSH connection timed out. Check VPN and retry; the server may be busy.|SSH bağlantısı zaman aşımına uğradı. VPN'i kontrol edip yeniden deneyin; sunucu meşgul olabilir.
-Connection lost; waiting for VPN / reconnecting...|Bağlantı kesildi; VPN bekleniyor / yeniden bağlanılıyor...
-Waiting for VPN / TRUBA network access...|VPN / TRUBA ağ erişimi bekleniyor...
-Username or password was rejected. Check your credentials and click Connect.|Kullanıcı adı veya parola reddedildi. Bilgileri kontrol edip Bağlan'a tıklayın.
-Server identity changed. Connection refused; contact TRUBA support.|Sunucu kimliği değişti. Bağlantı reddedildi; TRUBA desteğiyle iletişime geçin.
-SSH connection could not be established. Check the server identity and VPN, then retry.|SSH bağlantısı kurulamadı. Sunucu kimliğini ve VPN'i kontrol edip yeniden deneyin.
-Local connection settings could not be read or written.|Yerel bağlantı ayarları okunamadı veya yazılamadı.
 Run mesh generation, convergence and analyses on TRUBA|Ağ üretimini, yakınsamayı ve analizleri TRUBA'da çalıştır
 Auto · program chooses resources|Otomatik · Kaynakları program seçer
 Queue|Kuyruk
@@ -1009,11 +980,8 @@ Apply the selected structure and geometry settings to the 3D preview.|Seçili ya
 Save settings and start the selected solver.|Ayarları kaydedip seçili çözücüyü başlatın.
 Connect to TRUBA with your own username and password|Kendi kullanıcı adınız ve parolanızla TRUBA'ya bağlanın
 Connect to TRUBA with saved credentials|Kayıtlı bilgilerle TRUBA’ya bağlan
-TRUBA Desktop session|TRUBA masaüstü oturumu
 Open TRUBA|TRUBA’yı aç
-Shared TRUBA ARF session · {username}|Paylaşılan TRUBA ARF oturumu · {username}
 Connect to TRUBA ARF in the TRUBA application first.|Önce TRUBA uygulamasında ARF’ye bağlanın.
-RustMech analyses use the TRUBA ARF cluster.|RustMech analizleri TRUBA ARF kümesini kullanır.
 View RustMech analysis files and synchronized results|RustMech analiz dosyalarını ve eşitlenen sonuçları görüntüle
 Resources…|Kaynaklar…
 Compute resources|Hesaplama kaynakları
@@ -1352,31 +1320,14 @@ Allocated CPU|Ayrılmış CPU
 Idle CPU|Boş CPU
 Other CPU|Diğer CPU
 Idle nodes|Boş düğüm
-Idle nodes / total nodes|Boş düğüm / toplam düğüm
-CPUs in other Slurm states, such as drained or down.|Devre dışı veya boşaltılmış gibi diğer Slurm durumlarındaki CPU'lar.
 Accepting jobs|İş alıyor
 Down|Kapalı
 Draining|Boşaltılıyor
 Inactive|Etkin değil
-Connect to TRUBA to see queue status.|Kuyruk durumunu görmek için TRUBA'ya bağlanın.
-Updating queue status…|Kuyruk durumu güncelleniyor…
-Could not update queue status.|Kuyruk durumu güncellenemedi.
-No visible Slurm queues.|Görüntülenebilen Slurm kuyruğu yok.
 Last updated|Son güncelleme
 Estimated start|Tahmini başlangıç
 Pending reason|Bekleme nedeni
-Waiting for resources|Kaynak bekleniyor
-Higher-priority jobs|Daha öncelikli işler var
-Waiting for a job dependency|Bağımlı iş bekleniyor
-Awaiting scheduler review|Slurm değerlendirmesi bekleniyor
-Account CPU limit reached|Hesabın CPU sınırına ulaşıldı
-QoS CPU limit reached|QoS CPU sınırına ulaşıldı
-Slurm has no start estimate yet.|Slurm henüz başlangıç tahmini vermedi.
-Start time estimated by Slurm. It may change.|Slurm'un tahmini başlangıç zamanı değişebilir.
 Cancel job|İşi iptal et
-The selected jobs changed. Review the list and try again.|Seçili işler değişti. Listeyi kontrol edip tekrar deneyin.
-Only individual Slurm allocations can be cancelled here.|Buradan yalnızca tekil Slurm tahsisleri iptal edilebilir.
-Sending cancellation request to Slurm…|Slurm’a iptal isteği gönderiliyor…
 All jobs|Tüm işler
 Work name for new jobs|Yeni işler için çalışma adı
 Use the same work name to group multiple submissions.|Birden çok gönderimi gruplamak için aynı çalışma adını kullanın.
@@ -1391,19 +1342,13 @@ Started at|Başlangıç zamanı
 Elapsed time|Geçen süre
 Time left in Slurm allocation|Slurm süre sınırına kalan
 Time left|Kalan süre
-Script / command|Betik / komut
 CPUs|CPU sayısı
 Partition|Slurm bölümü
-Connect to TRUBA to see active jobs.|Aktif işleri görmek için TRUBA'ya bağlanın.
-No active Slurm jobs.|Aktif Slurm işi yok.
-Updating active jobs…|Aktif işler güncelleniyor…
-Could not update active jobs. Retrying…|Aktif işler güncellenemedi. Yeniden deneniyor…
 RUNNING|Çalışıyor
 PENDING|Kuyrukta
 CONFIGURING|Hazırlanıyor
 COMPLETING|Tamamlanıyor
 SUSPENDED|Askıda
-Analysis code / purpose|Analiz kodu / Açıklama
 No saved TRUBA jobs.|Kayıtlı TRUBA işi yok.
 Automatic result downloads|Otomatik sonuç indirme
 Pause automatic result downloads|Otomatik sonuç indirmeyi duraklat
@@ -1411,7 +1356,6 @@ Resume automatic result downloads|Otomatik sonuç indirmeyi sürdür
 Automatic result downloads are paused.|Otomatik sonuç indirme duraklatıldı.
 Connect in TRUBA to download completed results.|Tamamlanan sonuçları indirmek için TRUBA’ya bağlanın.
 Completed results download to each analysis folder.|Tamamlanan sonuçlar her analizin kendi klasörüne indirilir.
-Background analyses update and download automatically when connected.|TRUBA'ya bağlanınca analiz durumları güncellenir ve sonuçlar otomatik indirilir.
 Preparing analysis for TRUBA…|Analiz TRUBA için hazırlanıyor…
 Preparing analysis…|Analiz hazırlanıyor…
 Uploading analysis inputs…|Analiz girdileri yükleniyor…
@@ -1428,7 +1372,6 @@ Analysis complete · results downloaded|Analiz tamamlandı · sonuçlar indirild
 results downloaded|sonuçlar indirildi
 See TRUBA jobs for this analysis. Results download automatically when connected.|Bu analiz için TRUBA işleri listesine bakın. Bağlandığınızda sonuçlar otomatik indirilir.
 Waiting for TRUBA submission confirmation. Close once the Slurm job number is visible.|TRUBA gönderim onayı bekleniyor. Slurm iş numarası göründüğünde programı kapatabilirsiniz.
-Saved job states · Connect to cancel a job.|Kayıtlı iş durumları · İptal etmek için bağlanın.
 Saved job states · Connect with the owning account to cancel.|Kayıtlı iş durumları · İptal etmek için işi gönderen hesapla bağlanın.
 No pending remote jobs in saved records.|Kayıtlarda bekleyen uzak iş yok.
 Job / purpose|İş / Amaç
