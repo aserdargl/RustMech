@@ -7,14 +7,14 @@ from math import isfinite
 from time import monotonic
 from pathlib import Path
 
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPoint, QSignalBlocker, QSize, Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QIcon
+from PySide6.QtCore import QAbstractTableModel, QEvent, QModelIndex, QPoint, QSignalBlocker, QSize, Qt, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices, QIcon, QTextLayout, QTextOption
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox,
                                QDialog, QDoubleSpinBox, QFormLayout, QHeaderView,
                                QHBoxLayout, QLabel, QLayout, QLineEdit, QListView, QListWidget, QListWidgetItem,
                                QMainWindow, QMenu, QPushButton,
-                               QScrollArea, QSpinBox, QSplitter, QStyle,
-                               QStackedWidget, QTableView, QTableWidget, QTableWidgetItem,
+                               QScrollArea, QSpinBox, QSplitter, QStyle, QStyleOptionViewItem,
+                               QStackedWidget, QStyledItemDelegate, QTableView, QTableWidget, QTableWidgetItem,
                                QVBoxLayout, QWidget)
 
 from material_catalog import builtin_materials
@@ -36,10 +36,11 @@ from ui_language import translate, turkish
 from model import CONTACT_NUMERICAL_FIELDS, GEOMETRY_FIELDS, MATERIAL_FIELDS
 
 NUMBER_WIDTH = 110
+VALUE_EDITOR_WIDTH = COMBO_WIDTH - 10
 CONTROL_GAP = 3
 SETTINGS_PADDING = 1
-DEFAULT_SETTINGS_WIDTH = 350
-DEFAULT_VARIABLES_WIDTH = 410
+DEFAULT_SETTINGS_WIDTH = 330
+DEFAULT_VARIABLES_WIDTH = 370
 # The shared table style uses 3 px of horizontal padding, 1 px vertically and a 1 px grid line.
 CELL_HORIZONTAL_ALLOWANCE = 7 + 2 * SETTINGS_PADDING
 CELL_VERTICAL_ALLOWANCE = 3 + 2 * SETTINGS_PADDING
@@ -173,12 +174,12 @@ def names_from_rule(rows, rule):
 
 def number(value, source, bounds=None):
     if bounds is not None:
-        return NumericLineEdit(value, *bounds, width=COMBO_WIDTH)
+        return NumericLineEdit(value, *bounds, width=VALUE_EDITOR_WIDTH)
     if isinstance(source, (QSpinBox, QDoubleSpinBox)):
         return NumericLineEdit(value, min(value, source.minimum()), max(value, source.maximum()),
-                               width=COMBO_WIDTH)
+                               width=VALUE_EDITOR_WIDTH)
     bound = 2147483647 if type(value) is int else max(1e15, abs(value))
-    return NumericLineEdit(value, -bound, bound, width=COMBO_WIDTH)
+    return NumericLineEdit(value, -bound, bound, width=VALUE_EDITOR_WIDTH)
 
 
 def text_field(value=""):
@@ -271,6 +272,7 @@ class Factor:
             self.first = number(initial, source, bounds)
             self.last = number(initial, source, bounds)
             self.mode = CompactComboBox()
+            self.mode.setFixedWidth(VALUE_EDITOR_WIDTH)
             self.mode.addItem("Min / max", "bounds")
             self.mode.addItem("Value list", "list")
             self.selection = text_field()
@@ -320,8 +322,8 @@ class Factor:
             self.selection.setPlaceholderText('["value 1", "value 2"]')
             self.selection.setToolTip("Enter the levels as a JSON list.")
             self.selection.textChanged.connect(changed)
-        self.fixed.setFixedWidth(COMBO_WIDTH)
-        self.selection.setFixedWidth(COMBO_WIDTH)
+        self.fixed.setFixedWidth(VALUE_EDITOR_WIDTH)
+        self.selection.setFixedWidth(VALUE_EDITOR_WIDTH)
         levels = QWidget()
         controls = QVBoxLayout(levels)
         controls.setContentsMargins(SETTINGS_PADDING, SETTINGS_PADDING, SETTINGS_PADDING, SETTINGS_PADDING)
@@ -549,6 +551,124 @@ class ExperimentMatrix(QAbstractTableModel):
     def set_names(self, names):
         self.names = names
         self.dataChanged.emit(self.index(0, 1), self.index(len(names) - 1, 1))
+
+
+class ExperimentNameDelegate(QStyledItemDelegate):
+    def __init__(self, view):
+        super().__init__(view)
+        self.wrapped = {}
+
+    def displayText(self, value, locale):
+        return translate(super().displayText(value, locale))
+
+    def paint(self, painter, option, index):
+        name = self.wrapped.get(index.row())
+        if name is None:
+            super().paint(painter, option, index)
+            return
+        item = QStyleOptionViewItem(option)
+        self.initStyleOption(item, index)
+        item.text = name
+        item.features &= ~QStyleOptionViewItem.ViewItemFeature.WrapText
+        item.widget.style().drawControl(QStyle.ControlElement.CE_ItemViewItem, item, painter, item.widget)
+
+
+class ExperimentMatrixView(QTableView):
+    """Fit identifier columns in the viewport and wrap names that need more room."""
+
+    def __init__(self):
+        super().__init__()
+        self.setModel(ExperimentMatrix(self))
+        self.setAccessibleName("Experiment matrix")
+        self.setMinimumWidth(220)
+        self.setAlternatingRowColors(True)
+        self.verticalHeader().setDefaultSectionSize(26)
+        self.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        self.names = ExperimentNameDelegate(self)
+        self.setItemDelegateForColumn(1, self.names)
+        self._auto_sizing = False
+        self._manual_widths = set()
+        self._name_layout = None
+        self._fit_timer = QTimer(self, interval=30, singleShot=True)
+        self._fit_timer.timeout.connect(self.fit_identity_columns)
+        self.horizontalHeader().sectionResized.connect(self._column_resized)
+        self.model().modelReset.connect(self._fit_timer.start)
+        self.model().dataChanged.connect(lambda *_: self._fit_timer.start())
+        self.viewport().installEventFilter(self)
+        manager = getattr(QApplication.instance(), "_rustmech_language", None)
+        if manager is not None:
+            manager.changed.connect(self._language_changed)
+
+    def eventFilter(self, watched, event):
+        if watched is self.viewport() and event.type() == QEvent.Type.Resize:
+            self._fit_timer.start()
+        return super().eventFilter(watched, event)
+
+    def _language_changed(self, _):
+        self._name_layout = None
+        self.fit_identity_columns()
+        self.horizontalHeader().viewport().update()
+
+    def _column_resized(self, column, _old, _new):
+        if not self._auto_sizing and column in (0, 1):
+            self._manual_widths.add(column)
+            self._fit_timer.start()
+
+    def fit_identity_columns(self):
+        model = self.model()
+        header = self.horizontalHeader()
+        metrics = self.fontMetrics()
+        text_padding = 2 * self.style().pixelMetric(QStyle.PixelMetric.PM_FocusFrameHMargin) + 6
+        self._auto_sizing = True
+        try:
+            if 0 not in self._manual_widths:
+                content = max((metrics.horizontalAdvance(translate(state)) for state in set(model.states)), default=0)
+                self.setColumnWidth(0, max(header.sectionSizeHint(0), content + text_padding))
+            if 1 not in self._manual_widths:
+                available = self.viewport().width() - self.columnWidth(0)
+                name_width = header.sectionSizeHint(1)
+                for name in model.names:
+                    name_width = max(name_width, metrics.horizontalAdvance(translate(name)) + text_padding)
+                    if name_width >= available:
+                        break
+                self.setColumnWidth(1, max(header.minimumSectionSize(), min(name_width, available)))
+        finally:
+            self._auto_sizing = False
+
+        width = max(1, self.columnWidth(1) - text_padding)
+        previous = self._name_layout
+        if previous is not None and previous[0] is model.names and previous[1] == width:
+            return
+        self._name_layout = (model.names, width)
+        wrapped = {}
+        heights = {}
+        default_height = self.verticalHeader().defaultSectionSize()
+        options = QTextOption()
+        options.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        for row, name in enumerate(model.names):
+            text = translate(name)
+            if metrics.horizontalAdvance(text) <= width:
+                continue
+            layout = QTextLayout(text, self.font())
+            layout.setTextOption(options)
+            layout.beginLayout()
+            boundaries = []
+            # QTextLine reports UTF-16 offsets, including for characters outside the BMP.
+            encoded = text.encode("utf-16-le")
+            while (line := layout.createLine()).isValid():
+                line.setLineWidth(width)
+                start = line.textStart()
+                end = start + line.textLength()
+                boundaries.append(encoded[2 * start:2 * end].decode("utf-16-le").rstrip())
+            layout.endLayout()
+            wrapped[row] = "\u2028".join(boundaries)
+            heights[row] = max(default_height, metrics.lineSpacing() * len(boundaries) + 8)
+        changed_rows = self.names.wrapped.keys() | wrapped.keys()
+        self.names.wrapped = wrapped
+        for row in changed_rows:
+            if row < model.rowCount():
+                self.setRowHeight(row, heights.get(row, default_height))
+        self.viewport().update()
 
 
 class DoeTrubaJobsWindow(QMainWindow):
@@ -998,30 +1118,25 @@ class NewDoePage(QWidget):
             self.export_csv.setAutoDefault(False)
             self.export_csv.setEnabled(False)
             self.export_csv.clicked.connect(self.export_learning_results)
-        self.preview = QTableView()
-        self.preview.setAccessibleName("Experiment matrix")
-        self.preview.setMinimumWidth(220)
-        self.preview.setAlternatingRowColors(True)
-        self.sheet = ExperimentMatrix(self.preview)
-        self.preview.setModel(self.sheet)
-        self.preview.verticalHeader().setDefaultSectionSize(26)
+        self.preview = ExperimentMatrixView()
+        self.sheet = self.preview.model()
         matrix_layout.addWidget(self.preview, 1)
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
         self.splitter.setObjectName("learningOperationSettingsAndMatrix" if sampling else "newDoeSettingsAndMatrix")
-        self.splitter.setHandleWidth(7)
+        self.splitter.setHandleWidth(9)
         self.splitter.setChildrenCollapsible(False)
         self.splitter.addWidget(settings_panel)
         variables_panel = QWidget()
         variables_layout = QVBoxLayout(variables_panel)
         variables_layout.setContentsMargins(0, 0, 0, 0)
         variables_layout.setSpacing(2)
-        self.variations.setMinimumWidth(360)
+        self.variations.setMinimumWidth(340)
         variables_layout.addWidget(self.variations, 1)
         # Keep the existing settings divider state and save the new divider separately.
         self.variables_splitter = QSplitter(Qt.Orientation.Horizontal)
         self.variables_splitter.setObjectName(
             "learningOperationVariablesAndMatrix" if sampling else "newDoeVariablesAndMatrix")
-        self.variables_splitter.setHandleWidth(7)
+        self.variables_splitter.setHandleWidth(9)
         self.variables_splitter.setChildrenCollapsible(False)
         self.variables_splitter.addWidget(variables_panel)
         self.variables_splitter.addWidget(matrix_panel)
@@ -1281,7 +1396,7 @@ class NewDoePage(QWidget):
                 header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
                 header.setSectionResizeMode(2, QHeaderView.ResizeMode.Fixed)
                 table.setColumnWidth(0, 24)
-                table.setColumnWidth(2, COMBO_WIDTH + CELL_HORIZONTAL_ALLOWANCE)
+                table.setColumnWidth(2, VALUE_EDITOR_WIDTH + CELL_HORIZONTAL_ALLOWANCE)
                 body.addWidget(table)
                 if title == "Structure":
                     members.sort(key=lambda member: {FAMILY_PATH: 0, TYPE_PATH: 1}.get(member[0], 2))
@@ -1356,7 +1471,7 @@ class NewDoePage(QWidget):
                     factor.fixed.activated.connect(
                         lambda index, factor=factor: self.apply_selected_material(factor.fixed.itemData(index),
                                                                                  factor.path))
-            values_width = 2 * COMBO_WIDTH + CONTROL_GAP
+            values_width = 2 * VALUE_EDITOR_WIDTH + CONTROL_GAP
             self.variations.setColumnWidth(1, values_width + CELL_HORIZONTAL_ALLOWANCE)
             self.loaded = True
             self._loaded_operation = op
@@ -1606,7 +1721,7 @@ class NewDoePage(QWidget):
         self.sheet.reset(rows, active_factors, names)
         if self.sampling:
             self.export_csv.setEnabled(False)
-        self.preview.setColumnWidth(1, 245)
+        self.preview.fit_identity_columns()
         for i, factor in enumerate(self.sheet.columns, 2):
             width = max(self.fontMetrics().horizontalAdvance(label) for label in (factor.label, turkish(factor.label)))
             self.preview.setColumnWidth(i, max(100, width + 20))

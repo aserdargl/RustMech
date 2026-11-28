@@ -227,6 +227,44 @@ class NewDoeTests(unittest.TestCase):
         doe_button.click()
         self.assertTrue(all(column.isVisible() for column in (page.analysis_settings, page.variations, page.preview)))
 
+    def test_matrix_fits_status_and_names_and_keeps_dragged_widths(self):
+        from PySide6.QtWidgets import QHeaderView
+
+        doe = self.page()
+        doe.window().resize(1060, 720)
+        for index, page in enumerate((doe, self.window.lhs_page)):
+            doe.window().navigation.buttons.button(index).click()
+            page.create()
+            QTest.qWait(60)
+            view = page.preview
+            header = view.horizontalHeader()
+            ready_width = view.columnWidth(0)
+            self.assertLess(ready_width, 100)
+            self.assertLessEqual(view.columnViewportPosition(1) + view.columnWidth(1), view.viewport().width())
+
+            name = "SpecimenSeries🧪" * 20
+            page.sheet.set_names([name] * page.sheet.rowCount())
+            page.sheet.set_state(0, "Awaiting results")
+            QTest.qWait(60)
+            waiting_width = view.columnWidth(0)
+            self.assertGreater(waiting_width, ready_width)
+            self.assertLessEqual(view.columnViewportPosition(1) + view.columnWidth(1), view.viewport().width())
+            self.assertGreater(view.rowHeight(0), view.verticalHeader().defaultSectionSize())
+            self.assertEqual(view.itemDelegateForColumn(1).wrapped[0].replace("\u2028", ""), name)
+            self.assertEqual(page.sheet.index(0, 1).data(), name)
+
+            self.assertEqual(header.sectionResizeMode(0), QHeaderView.ResizeMode.Interactive)
+            self.assertEqual(header.sectionResizeMode(1), QHeaderView.ResizeMode.Interactive)
+            handle = QPoint(view.columnWidth(0) - 1, header.height() // 2)
+            QTest.mousePress(header.viewport(), Qt.MouseButton.LeftButton, pos=handle)
+            QTest.mouseMove(header.viewport(), handle + QPoint(20, 0))
+            QTest.mouseRelease(header.viewport(), Qt.MouseButton.LeftButton, pos=handle + QPoint(20, 0))
+            resized = view.columnWidth(0)
+            self.assertGreater(resized, waiting_width)
+            page.sheet.set_state(0, "Ready")
+            QTest.qWait(60)
+            self.assertEqual(view.columnWidth(0), resized)
+
     def lhs_page(self):
         self.page().window().navigation.buttons.button(1).click()
         self.app.processEvents()
@@ -836,7 +874,8 @@ class NewDoeTests(unittest.TestCase):
 
     def test_fft_geometry_and_material_controls_are_local_to_doe(self):
         from material_catalog import builtin_materials
-        from studio_style import COMBO_WIDTH, CONTROL_HEIGHT, CompactComboBox
+        from new_doe_page import VALUE_EDITOR_WIDTH
+        from studio_style import CONTROL_HEIGHT, CompactComboBox
         from window_caption import CAPTION_PROPERTY
 
         page = self.page()
@@ -855,7 +894,7 @@ class NewDoeTests(unittest.TestCase):
         original = self.window.fft_material_editor.material_settings()
         material = fields["material_card"].fixed
         self.assertIsInstance(material, CompactComboBox)
-        self.assertEqual((material.width(), material.height()), (COMBO_WIDTH, CONTROL_HEIGHT))
+        self.assertEqual((material.width(), material.height()), (VALUE_EDITOR_WIDTH, CONTROL_HEIGHT))
         index = material.findText(card.name)
         self.assertGreater(index, 0)
         page.inputs.ensureWidgetVisible(material)
