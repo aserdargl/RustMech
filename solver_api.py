@@ -12,6 +12,7 @@ from typing import Protocol
 
 import numpy as np
 from model import FEMesh, MESH_TYPES, Settings
+from tools.truba.kratos_fracture import DAMAGE_MODEL
 
 
 KRATOS_QUADRATIC_MESH_TYPES = ("HEX20", "TET10")
@@ -76,6 +77,11 @@ class SolverCapabilities:
         if settings.mesh_type not in self.supported_mesh_types:
             errors.append(f"{self.display_name} configuration supports: {', '.join(self.supported_mesh_types)}.")
         if self.identifier == "kratos":
+            if settings.material_model == DAMAGE_MODEL and (
+                kind(settings) == "flexure" or settings.mesh_type != "HEX8"
+                or settings.loading_mode != "displacement" or settings.self_contact_mode != "disabled"
+            ):
+                errors.append("Kratos damage requires displacement-controlled HEX8 tension or compression with self-contact disabled.")
             errors.extend(kratos_quadratic_platen_errors(settings))
             if kind(settings)=='flexure' and settings.mesh_type!='HEX8':
                 errors.append('Kratos three-point flexure requires HEX8 with aligned support/loading lines.')
@@ -158,6 +164,7 @@ KRATOS_CAPABILITIES = SolverCapabilities(
     ),
     ui_hint="Nonlinear static · HEX8 / HEX20 / TET4 / TET10 · OpenMP",
     supported_mesh_types=MESH_TYPES,
+    supported_material_models=(*MAPDL_CAPABILITIES.supported_material_models, DAMAGE_MODEL),
 )
 
 SOLVER_REGISTRY: dict[str, SolverCapabilities] = {

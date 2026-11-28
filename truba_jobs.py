@@ -218,8 +218,9 @@ class WinSCPJobs:
         lines=[]
         if not resume or not record.get("job_id"):
             lines.append("call mkdir -p -- "+shlex.quote(remote+"/staging"))
-            for name in ("mesh_input.npz","model.mdpa","input.json","ProjectParameters.json","materials.json","kratos_driver.py","kratos_self_contact.py","run.slurm","monitor.sh"):
-                if name=='kratos_self_contact.py' and not (local/name).exists():continue
+            for name in ("mesh_input.npz","model.mdpa","input.json","ProjectParameters.json","materials.json","kratos_driver.py","kratos_self_contact.py","kratos_fracture.py","run.slurm","monitor.sh"):
+                if name in ("kratos_self_contact.py", "kratos_fracture.py") and not (local / name).exists():
+                    continue
                 lines.append("put "+self.quote(local/name)+" "+self.quote(remote+"/staging/"+name))
         lines += ["call bash -lc "+shlex.quote("cd "+shlex.quote(remote)+" && { if [ ! -s job.id ] && [ ! -d submission.lock ]; then cp staging/* .; fi; bash monitor.sh; }"),
                   "get "+self.quote(remote+"/results/*")+" "+self.quote(str(results)+os.sep),
@@ -249,8 +250,9 @@ class SSHJobs:
                     status, _, _ = execute_ssh_command(client, "mkdir -p -- " + shlex.quote(remote + "/staging"))
                     if status:
                         raise RuntimeError("Could not create the TRUBA job directory")
-                    for name in ("mesh_input.npz","model.mdpa","input.json","ProjectParameters.json","materials.json","kratos_driver.py","kratos_self_contact.py","run.slurm","monitor.sh"):
-                        if name=='kratos_self_contact.py' and not (local/name).exists():continue
+                    for name in ("mesh_input.npz","model.mdpa","input.json","ProjectParameters.json","materials.json","kratos_driver.py","kratos_self_contact.py","kratos_fracture.py","run.slurm","monitor.sh"):
+                        if name in ("kratos_self_contact.py", "kratos_fracture.py") and not (local / name).exists():
+                            continue
                         sftp.put(str(local/name),remote+"/staging/"+name)
                 def update_record(line):
                     if line.startswith("RUSTMECH_JOB_ID="):

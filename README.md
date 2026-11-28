@@ -49,6 +49,21 @@ Bu veriler Excel ve DataSheet'te ayrı tablolar olarak yer alır. CarbonPlot'ta
 Eski bir Excel raporu varsa **Excel dosyasını aç** düğmesi örnekleri içeren
 `Sonuclar_100_Nokta.xlsx` kopyasını oluşturur.
 
+### Çekme ve basmada hasar ve kırılma
+
+Kratos, HEX8, yer değiştirme kontrolü ve kapalı öz temas ile malzeme
+modelinde **Çekme–basma hasarı** seçilebilir. Küçük şekil değiştirmeli model
+için çekme ve basma dayanımlarını (MPa) ve kırılma enerjilerini (N/mm)
+deney eğrilerine göre girin. Plastik pekleşme ve büyük şekil değiştirmeli
+sünek kopma bu modelin kapsamı dışındadır.
+
+Verilen yer değiştirme üst sınırdır. Analiz, yakınsamış bir adımda hem
+malzeme hasarı eşiği aşılırsa hem de numune reaksiyonu önceki tepe kuvvetinin
+belirtilen oranına düşerse erken biter. Excel özetinde bu adımdaki kuvvet,
+hareketli plaka yer değiştirmesi ve çekmede sanal ekstansometre uzaması
+gösterilir. Üst sınıra kadar bu koşullar birleşmezse sonuçta limitin
+dolduğu belirtilir. Yakınsamayan adımlar kırılma olarak işaretlenmez.
+
 Datenburg ile dağıtılan `carbonplot_native` ABI 1 wheel paketini RustMech'in
 Python ortamına `python -m pip install <wheel-dosyası>` ile kurduğunuzda
 CarbonPlot eksen motoru kullanılır. Uygulama, bu bağımlılığın bulunmadığı

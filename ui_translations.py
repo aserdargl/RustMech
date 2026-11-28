@@ -660,6 +660,18 @@ Effective E* (MPa)|Etkin E* (MPa)
 Effective modulus (MPa)|Etkin modül (MPa)
 Run folder|Çalışma klasörü
 Results|Sonuçlar
+Tension–compression damage|Çekme–basma hasarı
+Tensile damage strength|Çekme hasar dayanımı
+Compressive damage strength|Basma hasar dayanımı
+Tensile fracture energy / N·mm⁻¹|Çekme kırılma enerjisi / N·mm⁻¹
+Compressive fracture energy / N·mm⁻¹|Basma kırılma enerjisi / N·mm⁻¹
+Fracture damage threshold|Kırılma hasar eşiği
+Residual force / peak force|Kalan kuvvet / tepe kuvveti
+Enter positive calibrated tensile and compressive strengths and fracture energies.|Kalibre edilmiş pozitif çekme ve basma dayanımları ile kırılma enerjilerini girin.
+The damage and residual force thresholds must be between zero and one.|Hasar ve kalan kuvvet eşikleri sıfır ile bir arasında olmalıdır.
+Kratos damage requires displacement-controlled HEX8 tension or compression with self-contact disabled.|Kratos hasar modeli, öz temas kapalıyken yer değiştirme kontrollü HEX8 çekme veya basma gerektirir.
+Kratos small-strain damage. Enter measured tensile and compressive strengths and fracture energies. The prescribed displacement is the maximum travel. Fracture requires both the damage threshold and the specified drop from peak reaction force.|Kratos küçük şekil değiştirme hasar modeli. Deneyden elde edilen çekme ve basma dayanımlarını ve kırılma enerjilerini girin. Ayarlanan yer değiştirme üst sınırdır. Kırılma için hasar eşiği ve tepe tepki kuvvetinden belirtilen düşüş birlikte gerçekleşmelidir.
+No load-bearing step was resolved before damage. Reduce the load increment.|Hasar öncesinde yük taşıyan bir çözüm adımı bulunamadı. Yük artımını küçültün.
 History|Geçmiş
 Summary|Özet
 Open Excel workbook|Excel dosyasını aç

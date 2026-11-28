@@ -31,6 +31,7 @@ from model import (
     MATERIAL_FIELDS, MATERIAL_MODELS, ROOT, Settings, load_material, save_material,
     plastic_curve_from_total_true_strain, validate_hardening_curve,
 )
+from tools.truba.kratos_fracture import DAMAGE_FIELDS, DAMAGE_MODEL
 
 
 class NoWheelDoubleSpinBox(CompactDoubleSpinBox):
@@ -159,12 +160,23 @@ class MaterialEditor(SidebarGroupBox):
             ("poisson_ratio", "Poisson ratio", -0.999, 0.01),
             ("yield_stress", "True yield stress", 1e-6, 10),
             ("tangent_modulus", "Tangent modulus Eₜ", 0, 100),
+            ("damage_tensile_strength", "Tensile damage strength", 0, 0.1),
+            ("damage_compressive_strength", "Compressive damage strength", 0, 0.1),
+            ("damage_tensile_energy", "Tensile fracture energy / N·mm⁻¹", 0, 0.01),
+            ("damage_compressive_energy", "Compressive fracture energy / N·mm⁻¹", 0, 0.01),
+            ("fracture_damage_threshold", "Fracture damage threshold", 0, 0.01),
+            ("fracture_residual_force_ratio", "Residual force / peak force", 0, 0.01),
         )
-        self.stress_fields = {"young_modulus", "yield_stress", "tangent_modulus"}
+        self.stress_fields = {"young_modulus", "yield_stress", "tangent_modulus",
+                              "damage_tensile_strength", "damage_compressive_strength"}
         self.field_specs = {key: (label, minimum, step) for key, label, minimum, step in field_specs}
         for key, label, minimum, step in field_specs:
             spin = NoWheelDoubleSpinBox()
-            spin.setRange(minimum, 0.4999 if key == "poisson_ratio" else 1e9)
+            if key in DAMAGE_FIELDS:
+                spin.setDecimals(6)
+            maximum = {"poisson_ratio": 0.4999, "fracture_damage_threshold": 0.999999,
+                       "fracture_residual_force_ratio": 0.999999}.get(key, 1e9)
+            spin.setRange(minimum, maximum)
             spin.setValue(getattr(settings, key))
             spin.setSingleStep(step)
             spin.setKeyboardTracking(False)
@@ -435,6 +447,8 @@ class MaterialEditor(SidebarGroupBox):
         bilinear = model == "bilinear_isotropic"
         for key in ("yield_stress", "tangent_modulus"):
             self.form.setRowVisible(self.controls[key], bilinear)
+        for key in DAMAGE_FIELDS:
+            self.form.setRowVisible(self.controls[key], model == DAMAGE_MODEL)
         self.curve_panel.setVisible(model == "multilinear_isotropic")
         self.model_hint.setText({
             "linear_elastic": "Elastic response only; plastic deformation is not modeled.",
@@ -442,6 +456,9 @@ class MaterialEditor(SidebarGroupBox):
                 "Choose the true stress–strain curve when measured hardening data is available.",
             "multilinear_isotropic": "Multilinear isotropic hardening from a true stress–strain curve. "
                 "E defines the elastic part; the table defines plastic hardening.",
+            DAMAGE_MODEL: "Kratos small-strain damage. Enter measured tensile and compressive strengths and fracture energies. "
+                "The prescribed displacement is the maximum travel. Fracture requires both the damage threshold "
+                "and the specified drop from peak reaction force.",
         }.get(model, ""))
         self.changed.emit()
 

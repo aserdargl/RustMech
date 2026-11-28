@@ -20,6 +20,17 @@ SAMPLED_SHEETS = {
     "Force–displacement": ("Force–displ. (100 pts)", "Kuvvet-Yer Değ. (100 Nokta)"),
     "Stress–strain": ("Stress–strain (100 pts)", "Gerilme-Gerinim (100 Nokta)"),
 }
+FRACTURE_METRICS = (
+    ("outcome", "Fracture outcome"),
+    ("fracture_force_N", "Force at fracture (N)"),
+    ("fracture_actuator_displacement_mm", "Actuator travel at fracture (mm)"),
+    ("fracture_gauge_extension_mm", "Gauge extension at fracture (mm)"),
+    ("peak_force_N", "Peak force before fracture (N)"),
+    ("maximum_damage", "Maximum damage at fracture"),
+    ("residual_force_ratio", "Residual force / peak force"),
+    ("step", "Fracture step"),
+    ("load_factor", "Load factor at fracture"),
+)
 
 
 @dataclass(frozen=True)
@@ -118,6 +129,9 @@ def read_mechanical_report(folder, summary=None):
     for key, label in (("status", "Status"), ("solver", "Solver")):
         if summary.get(key):
             metrics.append((label, summary[key]))
+    fracture = summary.get("fracture")
+    if isinstance(fracture, dict):
+        metrics.extend((label, fracture[key]) for key, label in FRACTURE_METRICS if key in fracture)
     for section in ("graphs", "fields", "reactions", "mesh", "test_profile"):
         values = summary.get(section)
         if isinstance(values, dict):

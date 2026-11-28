@@ -74,6 +74,8 @@ def nominal_volume(settings):
 
 
 def profile_report(settings):
+    from tools.truba.kratos_fracture import DAMAGE_MODEL
+
     p = profile(settings)
     if not p:
         return {'profile': 'custom', 'label': 'Özel deney / Custom experiment'}
@@ -92,7 +94,8 @@ def profile_report(settings):
             'deviations': deviations, 'compliance': 'Nominal virtual-test profile; conformity not certified.',
             'limitations': ['Material scope, dimensional tolerances, test speed and physical instrumentation require verification.',
                            'Static load steps are not a calibrated physical strain rate.',
-                           'No calibrated fracture model: rupture properties are not predicted.']}
+                           ('Calibrated small-strain damage uses a force-loss criterion.' if settings.material_model == DAMAGE_MODEL
+                            else 'No calibrated fracture model: rupture properties are not predicted.')]}
     if settings.solver_backend=='kratos' and p.kind=='flexure':
         report['fixture_model']='Idealized pin/roller support lines and a uniform-displacement loading line.'
         report['limitations'].append('Kratos flexure uses HEX8 line constraints; roller indentation, lift-off and contact migration are not modeled.')
@@ -323,6 +326,7 @@ def export_standard_graphs(history, settings, folder, mesh, images, result=None)
     return {'maximum_force_N':float(force.max()),'maximum_nominal_stress_MPa':float(stress.max()),
         'external_work_J':float(work[-1]),'reached_actuator_travel_mm':float(travel[-1]),
         'final_measured_deformation_mm':float(measured[-1]),'loading_mode':settings.loading_mode,
-        'completed':loading_target_reached(settings,travel[-1],force[-1],history[-1,0]),
+        'completed':bool(getattr(result, 'fracture', None))
+        or loading_target_reached(settings,travel[-1],force[-1],history[-1,0]),
         'interpretation':'Nominal section properties; porous local stresses require FE fields. Flexure formulas assume small-deflection beam behaviour.',
         'test_profile':profile_report(settings)}

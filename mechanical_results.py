@@ -552,7 +552,8 @@ def export_graphs(
         "reached_compression_mm": float(x[-1]),
         "final_force_N": float(force[-1]),
         "loading_mode": settings.loading_mode,
-        "completed": loading_target_reached(settings, x[-1], force[-1], history[-1, 0]),
+        "completed": bool(getattr(result, "fracture", None))
+        or loading_target_reached(settings, x[-1], force[-1], history[-1, 0]),
         **plateau,
     }
     with (folder / "compression_metrics.csv").open("w", newline="", encoding="utf-8") as stream:

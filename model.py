@@ -15,6 +15,7 @@ from structure_library import (
     TPMS_MORPHOLOGIES,
     resolve_family_and_name,
 )
+from tools.truba.kratos_fracture import DAMAGE_FIELDS, DAMAGE_MODEL, STRENGTH_ENERGY_FIELDS
 
 ROOT = (
     Path(sys.executable).resolve().parent
@@ -54,6 +55,7 @@ MATERIAL_MODELS = {
     "linear_elastic": "Linear elastic",
     "bilinear_isotropic": "Bilinear elastoplastic",
     "multilinear_isotropic": "True stress–strain (MISO)",
+    DAMAGE_MODEL: "Tension–compression damage",
 }
 SOLVER_BACKENDS = {
     "ansys_mapdl": "ANSYS MAPDL",
@@ -104,6 +106,7 @@ MATERIAL_FIELDS = (
     "yield_stress",
     "tangent_modulus",
     "hardening_curve",
+    *DAMAGE_FIELDS,
 )
 
 
@@ -132,6 +135,12 @@ class Settings:
     material_name: str = "Custom material"
     material_card: dict | None = None
     material_model: str = "bilinear_isotropic"
+    damage_tensile_strength: float = 0.0
+    damage_compressive_strength: float = 0.0
+    damage_tensile_energy: float = 0.0
+    damage_compressive_energy: float = 0.0
+    fracture_damage_threshold: float = 0.90
+    fracture_residual_force_ratio: float = 0.20
     hardening_curve: tuple[tuple[float, float], ...] = ()
     structure_family: str = "tpms"
     structure_name: str = "Gyroid"
@@ -437,6 +446,13 @@ def validate_material(settings: Settings) -> list[str]:
             errors.append("Tangent modulus must be >= 0 and < Young's modulus.")
     if settings.material_model == "multilinear_isotropic":
         errors.extend(validate_hardening_curve(settings.hardening_curve))
+    if settings.material_model == DAMAGE_MODEL:
+        if any(not is_finite_number(getattr(settings, name)) or getattr(settings, name) <= 0
+               for name in STRENGTH_ENERGY_FIELDS):
+            errors.append("Enter positive calibrated tensile and compressive strengths and fracture energies.")
+        if any(not is_finite_number(value) or not 0 < value < 1 for value in (
+                settings.fracture_damage_threshold, settings.fracture_residual_force_ratio)):
+            errors.append("The damage and residual force thresholds must be between zero and one.")
     return errors
 
 
@@ -594,6 +610,7 @@ def load_material(path: Path) -> dict:
     required = {
         "bilinear_isotropic": ("yield_stress", "tangent_modulus"),
         "multilinear_isotropic": ("hardening_curve",),
+        DAMAGE_MODEL: DAMAGE_FIELDS,
     }
     selected = material.get("material_model")
     if not isinstance(selected, str):

@@ -105,6 +105,17 @@ def run_analysis(
         report["fields"] = export_field_results(
             result, mesh, paths.human / "03_Results", images=images
         )
+        from tools.truba.kratos_fracture import DAMAGE_MODEL
+
+        if settings.material_model == DAMAGE_MODEL:
+            fracture = getattr(result, "fracture", None)
+            if fracture is not None and not execution.error:
+                report["fracture"] = {"outcome": "criterion_reached", **fracture}
+                measured = report["graphs"].get("final_measured_deformation_mm")
+                if measured is not None:
+                    report["fracture"]["fracture_gauge_extension_mm"] = measured
+            else:
+                report["fracture"] = {"outcome": "unconfirmed" if execution.error else "travel_limit_reached"}
         if execution.error or not report["graphs"]["completed"]:
             report["status"] = "partial_solution"
         elif report["reactions"]["force_balance_warning"]:

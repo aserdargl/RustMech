@@ -6,6 +6,7 @@ from pathlib import Path
 import traceback
 
 import numpy as np
+from kratos_fracture import DAMAGE_MODEL, FORCE_FLOOR_N, fracture_event
 from kratos_self_contact import contact_partition
 import KratosMultiphysics as KM
 import KratosMultiphysics.StructuralMechanicsApplication as SMA
@@ -54,6 +55,10 @@ class CompressionAnalysis(StructuralMechanicsAnalysis):
     def __init__(self, payload, parameters):
         self.payload = payload
         self.settings = payload["settings"]
+        self.damage_enabled = self.settings.get("material_model") == DAMAGE_MODEL
+        if self.damage_enabled:
+            self.damage_variables = tuple(KM.KratosGlobals.GetVariable(name)
+                                          for name in ("DAMAGE_TENSION", "DAMAGE_COMPRESSION"))
         self.experiment=payload.get('experiment','compression')
         self.load_sign=payload.get('load_sign',-1.)
         self.results = Path("results")
@@ -192,6 +197,7 @@ class CompressionAnalysis(StructuralMechanicsAnalysis):
         solver = self._GetSolver()
         part = self.model['Structure']
         target_time = self.time
+        peak_force = 0.0
         while self.time < self.end_time - 1e-12:
             previous_time = self.time
             if previous_time >= target_time - 1e-12:
@@ -249,12 +255,31 @@ class CompressionAnalysis(StructuralMechanicsAnalysis):
             if self.settings['loading_mode']=='displacement' and not np.isclose(uz,self.load_sign*self.settings['compression']*self.time,rtol=1e-6,atol=1e-9):
                 raise RuntimeError('The requested platen displacement was not reached in this substep.')
             quadratic = self.settings.get('mesh_type') in ('HEX20', 'TET10')
-            if (quadratic or self.settings['self_contact_mode']!='disabled' or self.experiment!='compression') and abs(bottom+top)>.01*max(abs(bottom),abs(top),1e-9):
+            if (self.damage_enabled or quadratic or self.settings['self_contact_mode']!='disabled' or self.experiment!='compression') and abs(bottom+top)>.01*max(abs(bottom),abs(top),1e-9):
                 raise RuntimeError('Solution failed the independent fixture force-balance check.')
             name = f"step_{len(self.manifest['steps'])+1:06d}.npz"
             np.savez_compressed(self.results/name, ids=ids, displacement=displacement, equivalent_stress=vm,**contact_fields)
-            self.manifest["steps"].append({"file":name,"time":self.time,"top_displacement":uz,"bottom_reaction":bottom,"top_reaction":top})
-            if contact_state is not None:self.manifest['steps'][-1]['self_contact']=contact_state
+            step = {"file": name, "time": self.time, "top_displacement": uz,
+                    "bottom_reaction": bottom, "top_reaction": top}
+            if contact_state is not None:
+                step['self_contact'] = contact_state
+            if self.damage_enabled:
+                damage = [value for element in part.GetSubModelPart('Specimen').Elements
+                          for variable in self.damage_variables
+                          for value in element.CalculateOnIntegrationPoints(variable, part.ProcessInfo)]
+                if not damage or not all(np.isfinite(value) and 0 <= value <= 1 for value in damage):
+                    raise RuntimeError("Invalid Kratos integration-point damage.")
+                step["maximum_damage"] = float(max(damage))
+                if (step["maximum_damage"] >= self.settings["fracture_damage_threshold"]
+                        and max(peak_force, self.load_sign * top) <= FORCE_FLOOR_N):
+                    raise RuntimeError("No load-bearing step was resolved before damage. Reduce the load increment.")
+            self.manifest["steps"].append(step)
+            if self.damage_enabled:
+                event = fracture_event(step, peak_force, len(self.manifest["steps"]), self.settings, self.load_sign)
+                if event is not None:
+                    self.manifest["fracture"] = event
+                    break
+                peak_force = max(peak_force, self.load_sign * top)
             write_json(self.results/"manifest.json",self.manifest)
             print(f"RUSTMECH_STEP={len(self.manifest['steps'])} LOAD={self.time:.9g}",flush=True)
         self.manifest["complete"] = True

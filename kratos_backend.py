@@ -38,16 +38,45 @@ class KratosResults:
         times=np.array([step["time"] for step in self.steps],dtype=float)
         if not np.isfinite(times).all() or np.any(np.diff(times)<=0) or np.any(times<=0) or times[-1]>1+1e-8:
             raise ValueError("Invalid Kratos load history")
-        if self.manifest.get("complete") and not np.isclose(times[-1],1.,rtol=0,atol=1e-8):
-            raise ValueError("Kratos reported completion before the requested final load")
         for step in self.steps:
             if not re.fullmatch(r"step_\d{6}\.npz",step["file"]):
                 raise ValueError("Invalid Kratos result filename")
             if not all(np.isfinite(step[key]) for key in ("top_displacement","bottom_reaction","top_reaction")):
                 raise ValueError("Invalid Kratos platen result")
+        self.fracture = self._verify_fracture()
+        if self.manifest.get("complete") and self.fracture is None and not np.isclose(times[-1],1.,rtol=0,atol=1e-8):
+            raise ValueError("Kratos reported completion before the requested final load")
         self._cache=None
         self._cache_index=None
         self.expected_ids=np.sort(ids)
+
+    def _verify_fracture(self):
+        from dataclasses import asdict
+        from model import is_finite_number
+        from standard_tests import load_sign
+        from tools.truba.kratos_fracture import DAMAGE_MODEL, fracture_event
+
+        reported = self.manifest.get("fracture")
+        if self.settings.material_model != DAMAGE_MODEL:
+            if reported is not None:
+                raise ValueError("Kratos returned a fracture event for a material without damage.")
+            return None
+        peak = 0.0
+        sign = load_sign(self.settings)
+        settings = asdict(self.settings)
+        for index, step in enumerate(self.steps, 1):
+            damage = step.get("maximum_damage")
+            if not is_finite_number(damage) or not 0 <= damage <= 1:
+                raise ValueError("Invalid or missing Kratos damage history.")
+            event = fracture_event(step, peak, index, settings, sign)
+            if event is not None:
+                if not self.manifest.get("complete") or index != len(self.steps) or reported != event:
+                    raise ValueError("Kratos fracture event does not match the saved damage and force history.")
+                return event
+            peak = max(peak, sign * step["top_reaction"])
+        if reported is not None:
+            raise ValueError("Kratos reported a fracture without satisfying the damage and force criteria.")
+        return None
 
     @property
     def nsets(self):return len(self.steps)

@@ -8,7 +8,8 @@ import shutil
 import sys
 
 import numpy as np
-from solver_api import KRATOS_QUADRATIC_MESH_TYPES, kratos_quadratic_platen_errors
+from solver_api import KRATOS_CAPABILITIES, KRATOS_QUADRATIC_MESH_TYPES, kratos_quadratic_platen_errors
+from tools.truba.kratos_fracture import DAMAGE_LAW, DAMAGE_MODEL
 from tools.truba.kratos_self_contact import contact_partition
 
 
@@ -33,7 +34,14 @@ def material_properties(settings):
     values = {"YOUNG_MODULUS": settings.young_modulus, "POISSON_RATIO": settings.poisson_ratio,
               "DENSITY": settings.material_density * 1e-9}
     law = "LinearElastic3DLaw"
-    if settings.material_model != "linear_elastic":
+    if settings.material_model == DAMAGE_MODEL:
+        law = DAMAGE_LAW
+        values.update(YIELD_STRESS_TENSION=settings.damage_tensile_strength,
+                      YIELD_STRESS_COMPRESSION=settings.damage_compressive_strength,
+                      FRACTURE_ENERGY=settings.damage_tensile_energy,
+                      FRACTURE_ENERGY_COMPRESSION=settings.damage_compressive_energy,
+                      SOFTENING_TYPE=1, SOFTENING_TYPE_COMPRESSION=1)
+    elif settings.material_model != "linear_elastic":
         law = "FiniteStrainIsotropicPlasticity3DVonMisesVonMises"
         if settings.material_model == "bilinear_isotropic":
             slope = settings.young_modulus * settings.tangent_modulus / (settings.young_modulus - settings.tangent_modulus)
@@ -96,6 +104,11 @@ def export_kratos(mesh, settings, directory):
     tension=experiment=='tension'
     kinematic=experiment!='compression'
     quadratic = settings.mesh_type in KRATOS_QUADRATIC_MESH_TYPES
+    damage = settings.material_model == DAMAGE_MODEL
+    if damage:
+        from model import validate_material
+        if errors := validate_material(settings) + KRATOS_CAPABILITIES.validate(settings):
+            raise ValueError("\n".join(errors))
     if errors := kratos_quadratic_platen_errors(settings):
         raise ValueError("\n".join(errors))
     directory = Path(directory)
@@ -191,7 +204,8 @@ def export_kratos(mesh, settings, directory):
     lines += ['Begin Nodes']
     lines += [f"{int(n)} {x:.17g} {y:.17g} {z:.17g}" for n,(x,y,z) in zip(ids,points)]
     lines += [f"{n} {x:.17g} {y:.17g} {z:.17g}" for n,(x,y,z) in extra_points]
-    lines += ["End Nodes", f"Begin Elements TotalLagrangianElement3D{count}N"]
+    element = "SmallDisplacementElement" if damage else "TotalLagrangianElement"
+    lines += ["End Nodes", f"Begin Elements {element}3D{count}N"]
     solver_cells = cells[:, HEX20_KRATOS_ORDER] if settings.mesh_type == "HEX20" else cells
     lines += [f"{i+1} 1 " + " ".join(map(str,ids[cell])) for i,cell in enumerate(solver_cells)]
     lines += ["End Elements"]
@@ -333,4 +347,5 @@ def export_kratos(mesh, settings, directory):
     scripts = Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "tools" / "truba"
     shutil.copyfile(scripts/"kratos_driver.py", directory/"kratos_driver.py")
     shutil.copyfile(scripts/"kratos_self_contact.py", directory/"kratos_self_contact.py")
+    shutil.copyfile(scripts/"kratos_fracture.py", directory/"kratos_fracture.py")
     return payload
