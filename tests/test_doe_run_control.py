@@ -1,4 +1,4 @@
-"""DoE Run denetimi: durum siniflari, kapsam, ayar dondurma, hata politikasi, zaman asimi, sureler."""
+"""Run control and saved state for the analysis queue."""
 import dataclasses
 import time
 import unittest
@@ -6,11 +6,6 @@ from concurrent.futures import Future
 from pathlib import Path
 from unittest.mock import patch
 
-from doe_studio import (POLICY_STOP_AFTER, RUN_SCOPE_FAILED, RUN_SCOPE_PARTIAL,
-                        STATE_CANCELLED, STATE_COMPLETED, STATE_DISCONNECTED, STATE_FAILED,
-                        STATE_INTERRUPTED, STATE_INVALID, STATE_PARTIAL, STATE_PENDING,
-                        STATE_RUNNING, TIMEOUT_STATUS,
-                        classify_status)
 from analysis_queue import AnalysisQueueWidget
 from model import Settings
 from tests import test_doe_window as helpers
@@ -74,29 +69,13 @@ class DoERunControlTests(unittest.TestCase):
     def statuses(self, studio):
         return [row.status for row in studio._rows]
 
-    def test_status_text_maps_to_one_state(self):
-        cases = {
-            "Pending": STATE_PENDING, "": STATE_PENDING, "Ready - 8040 elements": STATE_PENDING,
-            "Checking...": STATE_RUNNING, "Solving (ANSYS)...": STATE_RUNNING,
-            "TRUBA · solving": STATE_RUNNING, "Completed": STATE_COMPLETED,
-            "completed (3 warnings)": STATE_COMPLETED, "partial_solution": STATE_PARTIAL,
-            "Failed: boom": STATE_FAILED, "Failed to start: x": STATE_FAILED,
-            TIMEOUT_STATUS: STATE_FAILED, "Invalid: size": STATE_INVALID,
-            "Mesh Disconnected": STATE_DISCONNECTED, "Cancelled (Forced Stop)": STATE_CANCELLED,
-            "Interrupted - check solver/job before retry": STATE_INTERRUPTED,
-        }
-        for text, state in cases.items():
-            self.assertEqual(classify_status(text), state, text)
-
-    def test_run_scope_selects_rows_and_never_reruns_completed(self):
+    def test_run_selects_checked_unfinished_rows(self):
         studio = self.studio(rows=5)
-        for row, status in zip(studio._rows, ("Completed", "Failed: x", "partial_solution",
+        for row, status in zip(studio._rows, ("completed_with_force_balance_warning", "Failed: x", "partial_solution",
                                               "Mesh Disconnected", "Pending")):
             row.status = status
         studio._rows[4].enabled = False
         self.assertEqual(studio.rows_to_run(), [1, 2, 3])
-        self.assertEqual(studio.rows_to_run(RUN_SCOPE_FAILED), [1, 3])
-        self.assertEqual(studio.rows_to_run(RUN_SCOPE_PARTIAL), [2])
 
     def test_settings_are_frozen_for_the_whole_run(self):
         live = [Settings(cores=2)]
@@ -119,66 +98,31 @@ class DoERunControlTests(unittest.TestCase):
         self.assertTrue(studio.rows[0].status.startswith("Failed to start"))
         self.assertEqual(self.statuses(studio)[1:], ["Completed", "Completed"])
 
-    def test_stop_after_policy_halts_the_run_and_leaves_the_rest_pending(self):
-        studio = self.studio(rows=4)
-        studio.failure_policy, studio.max_failures = POLICY_STOP_AFTER, 2
-        calls = self.run_queue(studio, [dict(status="Failed: a"), dict(status="Failed: b"),
-                                        dict(status="Completed"), dict(status="Completed")])
-        self.assertEqual(len(calls), 2)
-        self.assertEqual(self.statuses(studio)[2:], ["Pending", "Pending"])
-        self.assertIn("failure policy", studio.footer_label.text())
-
-    def test_continue_policy_runs_every_row_despite_failures(self):
+    def test_queue_runs_every_row_despite_failures(self):
         studio = self.studio(rows=3)
         calls = self.run_queue(studio, [dict(status="Failed: a"), dict(status="partial_solution"),
                                         dict(status="Completed")])
         self.assertEqual(len(calls), 3)
         self.assertEqual(self.statuses(studio), ["Failed: a", "partial_solution", "Completed"])
 
-    def test_failed_rows_are_retried_up_to_the_limit(self):
+    def test_running_row_remains_active_until_stopped(self):
         studio = self.studio(rows=1)
-        studio.max_retries = 2
-        calls = self.run_queue(studio, [dict(status="Failed: a"), dict(status="Failed: b"),
-                                        dict(status="Completed")])
-        self.assertEqual(len(calls), 3)
-        self.assertEqual((studio.rows[0].status, studio.rows[0].attempts), ("Completed", 2))
-
-    def test_retries_stop_at_the_limit_and_the_row_stays_failed(self):
-        studio = self.studio(rows=1)
-        studio.max_retries = 1
-        calls = self.run_queue(studio, [dict(status="Failed: a"), dict(status="Failed: b")])
-        self.assertEqual(len(calls), 2)
-        self.assertEqual(studio.rows[0].status, "Failed: b")
-
-    def test_row_timeout_stops_the_stuck_solve_and_continues(self):
-        studio = self.studio(rows=2)
-        studio.row_timeout_s = 0.02
-        stuck = Hanging()
-        self.run_queue(studio, [stuck, dict(status="Completed")])
-        self.assertTrue(stuck.stopped)
-        self.assertEqual(self.statuses(studio), [TIMEOUT_STATUS, "Completed"])
-
-    def test_no_timeout_by_default(self):
-        studio = self.studio(rows=1)
-        self.assertEqual(studio.row_timeout_s, 0)
         calls = []
         stuck = Hanging()
         with patch("doe_studio.AnalysisProcess", side_effect=scripted([stuck], calls)):
             studio.start_batch_solve()
-            time.sleep(0.05)
             studio._poll_worker()
         self.assertFalse(stuck.stopped)
         self.assertEqual(studio.rows[0].status, "Solving (ANSYS)...")
-        studio._active_future = None
-        studio._queue.clear()
-        studio._launch_next_in_queue()
+        studio.stop_active_queue()
+        self.assertTrue(stuck.stopped)
 
     def test_invalid_rows_are_marked_before_the_run_and_the_rest_still_solve(self):
         studio = self.studio(rows=3)
         studio._rows[1].design_settings = dataclasses.replace(Settings(), applied_force=-5.0)
         calls = self.run_queue(studio, [dict(status="Completed"), dict(status="Completed")])
         self.assertEqual(len(calls), 2)
-        self.assertEqual(classify_status(studio.rows[1].status), STATE_INVALID)
+        self.assertTrue(studio.rows[1].status.startswith("Invalid:"))
         self.assertEqual((studio.rows[0].status, studio.rows[2].status), ("Completed", "Completed"))
 
     def test_queue_keeps_timings_and_attempts(self):

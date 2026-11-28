@@ -483,9 +483,9 @@ Harici çözücü başlatmaz.
 
 RustMech; PySide6/VTK arayüzü, Rust/Netgen ağ çekirdekleri, yerel ANSYS MAPDL,
 TRUBA/Kratos mekanik analizi ve ayrı OpenFOAM CFD/CHT çalışma alanlarını içerir.
-Mekanik `openfoam_backend.py` adaptörü **uygulanmamış ve kapalıdır**;
-`write_openfoam_case_skeleton` bilinçli olarak `NotImplementedError` üretir.
-Bu durum çalışan Flow/Thermal yollarının eksik olduğu anlamına gelmez.
+Mekanik çözüm için ANSYS MAPDL veya Kratos kullanılır. Eski mekanik ayarlardaki
+OpenFOAM seçimi, çözümün kullanılamadığını bildirir. **Flow** ve **Thermal**
+çalışma alanları kendi OpenFOAM CFD/CHT akışlarını kullanır.
 
 Aşağıdaki hızlandırma turları ve test sayıları geçmiş çalışmaların kayıtlarıdır.
 Bu bölümlerdeki “EXE paketlenmedi”, “ABI 2” ve “doğrulandı” ifadeleri ilgili turun

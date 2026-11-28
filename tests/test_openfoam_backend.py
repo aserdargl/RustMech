@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import Mock
 
 from model import FEMesh, Settings
-from openfoam_backend import OpenFoamBackend, write_openfoam_case_skeleton
+from openfoam_backend import OpenFoamBackend
 from solver_api import (
     AnalysisRequest,
     OPENFOAM_CAPABILITIES,
@@ -40,17 +40,6 @@ class OpenFoamBackendTests(unittest.TestCase):
             self.assertTrue(execution.error)
             self.assertEqual(execution.diagnostics["status"], "placeholder_inactive")
             self.assertFalse(case.exists())
-
-    def test_export_refuses_without_overwriting_existing_files(self):
-        with TemporaryDirectory() as directory:
-            case = Path(directory)
-            sentinel = case / "existing.txt"
-            sentinel.write_bytes(b"keep existing case")
-            with self.assertRaises(NotImplementedError) as raised:
-                write_openfoam_case_skeleton(Mock(spec=FEMesh), Settings(), case)
-            self.assertEqual(str(raised.exception), OPENFOAM_CAPABILITIES.unavailable_reason)
-            self.assertEqual(sentinel.read_bytes(), b"keep existing case")
-            self.assertEqual(list(case.iterdir()), [sentinel])
 
 
 if __name__ == "__main__":

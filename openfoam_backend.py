@@ -1,29 +1,12 @@
-"""OpenFOAM (solid4Foam) solver backend placeholder.
-
-Prepared architecture slot for exporting exact voxel HEX8 grids to OpenFOAM
-polyMesh format (points, faces, owner, neighbour, boundary patches for bottom
-fixed and top prescribed-Z displacement), writing mechanicalProperties /
-solidProperties dictionaries, and adapting field histories back to
-SolutionReader. Currently inactive by design.
-"""
+"""Reject solid-mechanics requests that select the inactive OpenFOAM backend."""
 from __future__ import annotations
 
-from pathlib import Path
-
-from model import FEMesh, Settings
 from solver_api import (
     OPENFOAM_CAPABILITIES,
     AnalysisRequest,
     SolverCapabilities,
     SolverExecution,
 )
-
-
-def write_openfoam_case_skeleton(
-    mesh: FEMesh, settings: Settings, case_directory: Path
-) -> None:
-    """Placeholder hook for writing constant/polyMesh, 0/D, and system/controlDict."""
-    raise NotImplementedError(OPENFOAM_CAPABILITIES.unavailable_reason)
 
 
 class OpenFoamBackend:

@@ -3,6 +3,15 @@
 Tarih: 16 Kasım 2026. Hedef akış: kullanıcı deney planını kurar, **Run** der, program
 tüm deneyleri sırayla çözer ve sonuçları güvenle saklar.
 
+## Güncel durum
+
+DoE ve LHS artık Experimental Design penceresinde çalışır. Eski satır
+yürütücüsü Analiz Kuyruğu'nda ağ ön kontrolü ve analiz için kullanılır.
+Arayüze bağlanmadan kalan alternatif çalıştırma kapsamları, hata eşiği,
+yeniden deneme ve satır zaman aşımı kaldırıldı. Kuyruk işaretli ve
+tamamlanmamış satırları çalıştırır. Eski kayıtlardaki süre ve deneme
+sayıları okunur ve CSV'ye yazılır.
+
 ## 1. Mevcut durum (çalışan kısım)
 
 - Plan: tasarımlar + faktör aralıkları (grid/LHS) veya açık örnek kombinasyonları

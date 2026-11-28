@@ -96,24 +96,13 @@ class TrubaParallelMixin:
                 self._parallel_retry_pending = False
                 return self._launch_next_in_queue()
             return self._poll_serial()
-        from doe_studio import TIMEOUT_STATUS
         for index, (future, started) in list(active.items()):
-            timed_out = self.row_timeout_s > 0 and time.monotonic() - started > self.row_timeout_s
-            if not future.done() and not timed_out:
-                continue
             if not future.done():
-                try:
-                    future.force_stop()
-                except Exception as error:
-                    self._stop_requested = True
-                    self._report_persistence_problem('Timed-out row could not be stopped: ' + str(error))
-                    continue  # Keep ownership until cancellation is confirmed.
-                payload = dict(r_idx=index, status=TIMEOUT_STATUS)
-            else:
-                try:
-                    payload = future.result()
-                except Exception as error:
-                    payload = dict(r_idx=index, status='Failed: ' + str(error))
+                continue
+            try:
+                payload = future.result()
+            except Exception as error:
+                payload = dict(r_idx=index, status='Failed: ' + str(error))
             del active[index]
             self._parallel_apply(payload, started)
         self._active_future = next((item[0] for item in active.values()), None)
@@ -132,7 +121,6 @@ class TrubaParallelMixin:
                 self._report_persistence_problem('Forced Stop failed: ' + str(error))
                 continue
             del active[index]
-            # An explicit Stop never enters the ordinary failure/retry policy.
             row = self._rows[index]
             row.status = 'Cancelled (Forced Stop)'
             row.duration_s = round(time.monotonic() - started, 3)

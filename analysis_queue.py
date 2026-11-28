@@ -11,8 +11,8 @@ from PySide6.QtCore import QLockFile, Qt, Signal
 from PySide6.QtWidgets import QLabel, QPushButton, QTableWidgetItem
 
 from design_exchange import pool_directory
-from doe_studio import (COL_RUN, COL_STRUCTURE, ExperimentTableWidget, ExperimentWindow,
-                        ExperimentRow, TABLE_COLUMNS)
+from doe_studio import (COL_RUN, COL_STRUCTURE, ExperimentRow, ExperimentTableWidget,
+                        ExperimentWindow, TABLE_COLUMNS)
 from model import settings_from_dict, validate_settings
 
 
@@ -104,7 +104,6 @@ class AnalysisQueueWidget(ExperimentTableWidget):
             self.notice.setText(self.storage_error)
         self._storage_ready = not bool(self.storage_error)
         self._refresh_table_view()
-        self.run_batch_btn.setText("Run analysis queue")
 
     def _refresh_table_view(self):
         super()._refresh_table_view()
@@ -171,7 +170,6 @@ class AnalysisQueueWidget(ExperimentTableWidget):
         for col in range(self.table.columnCount()):
             item = self.table.item(index, col)
             if item and col != COL_RUN:
-                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
                 item.setToolTip(
                     f"{settings.imported_geometry_name or settings.structure_name}\n"
                     f"{settings.material_name} | {settings.solver_backend} | {settings.mesh_type}\n"

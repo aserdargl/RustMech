@@ -32,16 +32,10 @@ QLabel:disabled { color: #808080; }
 }
 #brandSubtitle, #unitBadge { color: #475569; font-size: 12px; }
 #sidebarPanel { background: #F5F5F3; border: 1px solid #CBD5E1; border-radius: 2px; }
-#scrollFields, #doeWorkspace { background: #F5F5F3; }
+#scrollFields { background: #F5F5F3; }
 QMainWindow#doeStudioWindow, QMainWindow#doeTrubaJobsWindow { background: #F5F5F3; }
 QMainWindow#doeStudioWindow::separator { width: 3px; height: 3px; background: #DDDDDD; }
 QMainWindow#doeStudioWindow::separator:hover { background: #A0A0A0; }
-#doeHeader { background: #FFFFFF; border: 1px solid #D1DBE5; border-radius: 6px; }
-#doeTitle { color: #102A4C; font-size: 15px; font-weight: 400; }
-#doeCountBadge { color: #1E4D8D; background: #E5ECF4; border-radius: 4px; padding: 6px 10px; }
-#doeDesignList { border-color: #D1DBE5; }
-#doeDesignList::item { padding: 7px 6px; border-radius: 3px; }
-#doeDesignList::item:selected { background: #D7E6F6; color: #102A4C; }
 #doeExperimentTable { border-color: #D1DBE5; alternate-background-color: #F5F8FC; }
 #doeExperimentTable QHeaderView::section { background: #E5ECF4; color: #102A4C; padding: 6px; }
 QScrollArea { background: transparent; border: none; }
@@ -182,14 +176,14 @@ QCheckBox::indicator:checked {
 QCheckBox::indicator:hover { border-color: #2563EB; }
 QCheckBox::indicator:disabled { background: #EBEBEB; border-color: #D6D6D6; }
 QCheckBox:focus { color: #404040; }
-QTableWidget, QTableView#esenActiveJobs, QDialog#trubaSyncWindow QTreeView, QListWidget, QTextEdit, QPlainTextEdit {
+QTableWidget, QDialog#trubaSyncWindow QTreeView, QListWidget, QTextEdit, QPlainTextEdit {
     background: #FFFFFF; alternate-background-color: #F8FAFC;
     color: #111827; border: 1px solid #AAAAAA; border-radius: 2px;
     gridline-color: #D6D6D6; selection-background-color: #E5E5E5;
     selection-color: #111827; font-size: 12px;
 }
-QTableWidget::item, QTableView#esenActiveJobs::item, QListWidget::item { padding: 1px 3px; border: none; }
-QTableWidget::item:selected, QTableView#esenActiveJobs::item:selected, QDialog#trubaSyncWindow QTreeView::item:selected, QListWidget::item:selected {
+QTableWidget::item, QListWidget::item { padding: 1px 3px; border: none; }
+QTableWidget::item:selected, QDialog#trubaSyncWindow QTreeView::item:selected, QListWidget::item:selected {
     background: #E5E5E5; color: #111827;
 }
 QListWidget#doeNameParts::item {
@@ -288,33 +282,6 @@ QToolTip { background: #FFFFFF; color: #111827; border: 1px solid #B8B8B8; paddi
 
 #doePreviewStatus { color: #526578; font-size: 12px; }
 
-/* Sample workbench shares the planner's compact section and table surfaces. */
-QWidget#SampleNamingDialog QTabBar::tab {
-    min-width: 0px; padding: 0 10px;
-    border: 1px solid #D1DBE5; border-bottom: 3px solid #D1DBE5;
-    border-top-left-radius: 6px; border-top-right-radius: 6px;
-    margin-right: 4px; background: #F5F5F3; color: #1E4D8D;
-}
-QWidget#SampleNamingDialog QTabBar::tab:selected {
-    background: #FFFFFF; border-bottom-color: #1E4D8D;
-}
-QWidget#SampleNamingDialog QLabel#NamingSection { color: #1E4D8D; font-weight: 400; }
-QWidget#SampleNamingDialog QTableWidget {
-    background: #FFFFFF; color: #0F172A;
-    border-color: #DADCE0; alternate-background-color: #F5F8FC;
-    gridline-color: #E2E8F0;
-    selection-background-color: #DCEEFF; selection-color: #0F172A;
-}
-QWidget#SampleNamingDialog QTableWidget::item:selected { background: #DCEEFF; color: #0F172A; }
-QWidget#SampleNamingDialog QHeaderView::section {
-    background: #DCEBFF; color: #0F172A;
-    border-right: 1px solid #E2E8F0; border-bottom: 1px solid #E2E8F0;
-}
-QWidget#SampleNamingDialog QLineEdit#NamingPreview {
-    background: #E5ECF4; color: #102A4C; border-color: #D1DBE5;
-    font-family: "Consolas";
-}
-
 /* GraphCalc Edit browser tabs; sliders retain native behavior. */
 
 
@@ -331,7 +298,7 @@ QTabBar::tab:selected { background: #BFDBFE; border-color: #2563EB; border-botto
 #setupTabs QTabBar::tab:selected { background: #BFDBFE; color: #0F172A; border-color: #2563EB; border-bottom: 2px solid #1D4ED8; }
 
 /* GraphCalc Edit is the sole cross-application reference. */
-QDialog#rustMechWindow, QMainWindow#doeStudioWindow, #sidebarPanel, #scrollFields, #doeWorkspace { background: #F5F5F3; }
+QDialog#rustMechWindow, QMainWindow#doeStudioWindow, #sidebarPanel, #scrollFields { background: #F5F5F3; }
 QGroupBox { background: #FFFFFF; border: 1px solid #D5DBE2; border-radius: 7px; }
 QLineEdit { background: #FFFFFF; border-color: #CBD5E1; border-radius: 4px; }
 QLineEdit:hover { border-color: #93C5FD; }

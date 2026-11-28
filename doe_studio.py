@@ -71,7 +71,7 @@ class ExperimentRow:
 
     started_at: str = ""
     duration_s: float | None = None
-    attempts: int = 0
+    attempts: int = 0  # Retained for existing queue files and CSV exports.
 
     def to_settings(self, base: Settings) -> Settings:
         fam, name = resolve_family_and_name(self.structure_family, self.structure_name)
@@ -145,47 +145,9 @@ def results_directory() -> Path:
     return Path(os.environ.get(RESULTS_ENV) or ROOT / "DoEResults")
 
 
-STATE_PENDING = "pending"
-STATE_RUNNING = "running"
-STATE_COMPLETED = "completed"
-STATE_PARTIAL = "partial"
-STATE_FAILED = "failed"
-STATE_INVALID = "invalid"
-STATE_DISCONNECTED = "disconnected"
-STATE_CANCELLED = "cancelled"
-STATE_INTERRUPTED = "interrupted"
-FAILURE_STATES = frozenset({STATE_FAILED, STATE_INVALID, STATE_DISCONNECTED})
-TIMEOUT_STATUS = "Failed (timeout)"
-
-RUN_SCOPE_UNFINISHED = "unfinished"  # everything not Completed
-RUN_SCOPE_FAILED = "failed"          # only failed/invalid/disconnected rows
-RUN_SCOPE_PARTIAL = "partial"        # only partial solutions
-POLICY_CONTINUE = "continue"
-POLICY_STOP_AFTER = "stop_after"
-
-
-def classify_status(text: str) -> str:
-    """Map a status text to one state; unknown text counts as not yet run."""
-    low = (text or "").strip().lower()
-    if not low:
-        return STATE_PENDING
-    if low.startswith("interrupted"):
-        return STATE_INTERRUPTED
-    if low.startswith("cancel"):
-        return STATE_CANCELLED
-    if low.startswith(("checking", "solving", "truba")):
-        return STATE_RUNNING
-    if "partial" in low:
-        return STATE_PARTIAL
-    if low.startswith("completed"):
-        return STATE_COMPLETED
-    if "disconnect" in low:
-        return STATE_DISCONNECTED
-    if low.startswith("invalid"):
-        return STATE_INVALID
-    if low.startswith(("failed", "error")) or "timeout" in low:
-        return STATE_FAILED
-    return STATE_PENDING
+def _completed(status: str) -> bool:
+    status = (status or "").strip().lower()
+    return status.startswith("completed") and "partial" not in status
 
 
 class _DoEActionBar(QFrame):
@@ -238,16 +200,9 @@ class ExperimentTableWidget(TrubaParallelMixin, QWidget):
         self._results_path = None
         self._persistence_error = ""
         self._footer_default = None
-        # Run control (Faz 2): settings are frozen when a run starts.
         self._frozen_base: Settings | None = None
         self._row_started = 0.0
-        self._failures = 0
         self._durations: list[float] = []
-        self.failure_policy = POLICY_CONTINUE
-        self.max_failures = 3
-        self.max_retries = 0
-        self.row_timeout_s = 0.0  # 0 disables the per-row limit
-        self.run_scope = RUN_SCOPE_UNFINISHED
 
         self._build_ui()
         from operation_progress import OperationProgress
@@ -279,7 +234,6 @@ class ExperimentTableWidget(TrubaParallelMixin, QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(4)
 
-        # 3. Spreadsheet & Batch Execution Toolbar
         bar_frame = _DoEActionBar()
         bar_frame.setObjectName("viewportToolbar")
         bar_frame.setMinimumWidth(140)
@@ -312,7 +266,7 @@ class ExperimentTableWidget(TrubaParallelMixin, QWidget):
 
         self._size_action_group(*table_buttons)
 
-        self.run_batch_btn = QPushButton("Run batch (ANSYS)")
+        self.run_batch_btn = QPushButton("Run analysis queue")
         self.run_batch_btn.setObjectName("primaryLaunchBtn")
         self._size_action_group(self.run_batch_btn)
         self.run_batch_btn.setAutoDefault(False)
@@ -331,7 +285,6 @@ class ExperimentTableWidget(TrubaParallelMixin, QWidget):
 
         layout.addWidget(bar_frame)
 
-        # 4. Excel-like QTableWidget
         self.table = QTableWidget(0, len(TABLE_COLUMNS))
         self.table.setObjectName("doeExperimentTable")
         self.table.setShowGrid(False)
@@ -387,11 +340,10 @@ class ExperimentTableWidget(TrubaParallelMixin, QWidget):
 
     def _write_row_cells(self, r_idx: int, row: ExperimentRow) -> None:
         def _set_cell(
-            col: int, text: str, editable: bool = True, align_right: bool = False
+            col: int, text: str, align_right: bool = False
         ) -> QTableWidgetItem:
             it = QTableWidgetItem(text)
-            if not editable:
-                it.setFlags(it.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            it.setFlags(it.flags() & ~Qt.ItemFlag.ItemIsEditable)
             if align_right:
                 it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             else:
@@ -399,7 +351,7 @@ class ExperimentTableWidget(TrubaParallelMixin, QWidget):
             self.table.setItem(r_idx, col, it)
             return it
 
-        _set_cell(COL_EXP_ID, row.exp_id, editable=False)
+        _set_cell(COL_EXP_ID, row.exp_id)
 
         run_item = QTableWidgetItem()
         run_item.setFlags(
@@ -410,46 +362,41 @@ class ExperimentTableWidget(TrubaParallelMixin, QWidget):
         run_item.setCheckState(Qt.CheckState.Checked if row.enabled else Qt.CheckState.Unchecked)
         self.table.setItem(r_idx, COL_RUN, run_item)
 
-        _set_cell(COL_FAMILY, row.structure_family, editable=True)
-        _set_cell(COL_STRUCTURE, row.structure_name, editable=True)
-        _set_cell(COL_MORPH, row.tpms_morphology, editable=True)
-        _set_cell(COL_SIZE, f"{row.size:.3f}", editable=True, align_right=True)
-        _set_cell(COL_CELL, f"{row.cell_size:.3f}", editable=True, align_right=True)
-        _set_cell(COL_DENSITY, f"{row.solid_fraction:.2f}", editable=True, align_right=True)
-        _set_cell(COL_MESH, f"{row.mesh_resolution:.3f}", editable=True, align_right=True)
-        _set_cell(COL_COMP, f"{row.compression:.4f}", editable=True, align_right=True)
-        _set_cell(COL_SEED, str(row.random_seed), editable=True, align_right=True)
+        _set_cell(COL_FAMILY, row.structure_family)
+        _set_cell(COL_STRUCTURE, row.structure_name)
+        _set_cell(COL_MORPH, row.tpms_morphology)
+        _set_cell(COL_SIZE, f"{row.size:.3f}", align_right=True)
+        _set_cell(COL_CELL, f"{row.cell_size:.3f}", align_right=True)
+        _set_cell(COL_DENSITY, f"{row.solid_fraction:.2f}", align_right=True)
+        _set_cell(COL_MESH, f"{row.mesh_resolution:.3f}", align_right=True)
+        _set_cell(COL_COMP, f"{row.compression:.4f}", align_right=True)
+        _set_cell(COL_SEED, str(row.random_seed), align_right=True)
         _set_cell(
             COL_ACT_DEN,
             f"{row.actual_density:.2f}" if row.actual_density is not None else "—",
-            editable=False,
             align_right=True,
         )
         _set_cell(
             COL_MASS,
             f"{row.mass_g:.4f}" if row.mass_g is not None else "—",
-            editable=False,
             align_right=True,
         )
         _set_cell(
             COL_ELEMS,
             f"{row.hex8_elements:,}" if row.hex8_elements is not None else "—",
-            editable=False,
             align_right=True,
         )
-        status_item = _set_cell(COL_STATUS, row.status, editable=False)
+        status_item = _set_cell(COL_STATUS, row.status)
         self._style_status_cell(status_item, row.status)
 
         _set_cell(
             COL_FORCE,
             f"{row.max_force_n:.2f}" if row.max_force_n is not None else "—",
-            editable=False,
             align_right=True,
         )
         _set_cell(
             COL_EA,
             f"{row.energy_absorption_j:.4f}" if row.energy_absorption_j is not None else "—",
-            editable=False,
             align_right=True,
         )
         _set_cell(
@@ -457,31 +404,26 @@ class ExperimentTableWidget(TrubaParallelMixin, QWidget):
             f"{row.specific_energy_absorption_j_g:.4f}"
             if row.specific_energy_absorption_j_g is not None
             else "—",
-            editable=False,
             align_right=True,
         )
         _set_cell(
             COL_VOL_EA,
             f"{row.volumetric_ea_j_cm3:.4f}" if row.volumetric_ea_j_cm3 is not None else "—",
-            editable=False,
             align_right=True,
         )
         _set_cell(
             COL_MODULUS,
             f"{row.effective_modulus_mpa:.2f}" if row.effective_modulus_mpa is not None else "—",
-            editable=False,
             align_right=True,
         )
         _set_cell(
             COL_POISSON,
             f"{row.poisson_ratio:.4f}" if row.poisson_ratio is not None else "—",
-            editable=False,
             align_right=True,
         )
         _set_cell(
             COL_STRESS,
             f"{row.max_von_mises_mpa:.2f}" if row.max_von_mises_mpa is not None else "—",
-            editable=False,
             align_right=True,
         )
 
@@ -509,17 +451,6 @@ class ExperimentTableWidget(TrubaParallelMixin, QWidget):
             f"{len(self._rows)} rows · {enabled_count} active\n"
             f"{ready_count} ready · {completed_count} solved"
         )
-
-    def delete_selected_rows(self) -> None:
-        if self._active_future is not None:
-            return
-        selected_rows = sorted({idx.row() for idx in self.table.selectedIndexes()}, reverse=True)
-        if not selected_rows:
-            return
-        for r in selected_rows:
-            if 0 <= r < len(self._rows):
-                self._rows.pop(r)
-        self._refresh_table_view()
 
     def _on_row_double_clicked(self, row_index: int, _col_index: int) -> None:
         self._emit_preview_for_row(row_index)
@@ -588,7 +519,7 @@ class ExperimentTableWidget(TrubaParallelMixin, QWidget):
             QMessageBox.information(
                 self,
                 "No Pending Rows",
-                "No checked row matches the run scope (completed rows are skipped).",
+                "Check at least one unfinished row.",
             )
             return
         self._active_mode = "solve"
@@ -609,22 +540,11 @@ class ExperimentTableWidget(TrubaParallelMixin, QWidget):
         self.run_batch_btn.hide()
         self._launch_next_in_queue()
 
-    def rows_to_run(self, scope: str | None = None) -> list[int]:
-        """Checked rows the next Run will solve; Completed rows are always skipped."""
-        scope = scope or self.run_scope
-        wanted = {
-            RUN_SCOPE_FAILED: FAILURE_STATES,
-            RUN_SCOPE_PARTIAL: {STATE_PARTIAL},
-        }.get(scope)
-        result = []
-        for index, row in enumerate(self._rows):
-            state = classify_status(row.status)
-            if not row.enabled or state == STATE_COMPLETED:
-                continue
-            if wanted is not None and state not in wanted:
-                continue
-            result.append(index)
-        return result
+    def rows_to_run(self) -> list[int]:
+        return [
+            index for index, row in enumerate(self._rows)
+            if row.enabled and not _completed(row.status)
+        ]
 
     def _preflight(self, queue: list[int]) -> tuple[list[int], list[str]]:
         """Check every queued row before the first solve; bad rows become Invalid, not mid-run surprises."""
@@ -662,7 +582,6 @@ class ExperimentTableWidget(TrubaParallelMixin, QWidget):
     def _begin_run(self) -> None:
         """Freeze the settings once; later edits in the UI do not reach queued rows."""
         self._stop_requested = False
-        self._failures = 0
         self._durations = []
         self._frozen_base = copy.deepcopy(self._settings_provider())
 
@@ -715,7 +634,7 @@ class ExperimentTableWidget(TrubaParallelMixin, QWidget):
             else:
                 self._active_future = AnalysisProcess(worker._solve_row, r_idx, s)
         except Exception as exc:
-            # A start failure is an ordinary row failure: the policy decides what follows.
+            # Record the failure before advancing to the next row.
             self._active_future = None
             self._apply_payload({"r_idx": r_idx, "status": f"Failed to start: {exc}"})
             self._launch_next_in_queue()
@@ -739,15 +658,7 @@ class ExperimentTableWidget(TrubaParallelMixin, QWidget):
         return True, message, self._total_queued - len(self._queue), self._total_queued
 
     def _poll_serial(self) -> None:
-        if self._active_future is None:
-            return
-        if not self._active_future.done():
-            if (
-                self.row_timeout_s > 0
-                and self._queue
-                and time.monotonic() - self._row_started > self.row_timeout_s
-            ):
-                self._time_out_active_row()
+        if self._active_future is None or not self._active_future.done():
             return
         fut, self._active_future = self._active_future, None
         try:
@@ -757,21 +668,9 @@ class ExperimentTableWidget(TrubaParallelMixin, QWidget):
         self._apply_payload(payload)
         self._launch_next_in_queue()
 
-    def _time_out_active_row(self) -> None:
-        """Stop a stuck row, mark it Failed (timeout) and let the policy continue."""
-        future, self._active_future = self._active_future, None
-        r_idx = self._queue[0]
-        try:
-            future.force_stop()
-        except Exception as exc:
-            self._report_persistence_problem(f"Timed-out row could not be stopped: {exc}")
-        self._apply_payload({"r_idx": r_idx, "status": TIMEOUT_STATUS})
-        self._launch_next_in_queue()
-
     def _apply_payload(self, payload: dict) -> None:
-        """Record one row's outcome, then retry, stop or move on per the failure policy."""
+        """Record one row's outcome before advancing the queue."""
         r_idx = payload["r_idx"]
-        retry = False
         if self._queue and self._queue[0] == r_idx:
             self._queue.pop(0)
         if 0 <= r_idx < len(self._rows):
@@ -795,32 +694,13 @@ class ExperimentTableWidget(TrubaParallelMixin, QWidget):
             if self._active_mode == "check" and "Ready" not in row.status:
                 row.enabled = False
             row.duration_s = round(time.monotonic() - self._row_started, 3)
-            state = classify_status(row.status)
-            if state == STATE_COMPLETED:
+            if _completed(row.status):
                 self._durations.append(row.duration_s)
-            elif state in FAILURE_STATES:
-                if row.attempts < self.max_retries and self._active_mode == "solve":
-                    row.attempts += 1
-                    retry = True
-                else:
-                    self._failures += 1
             self._updating_table = True
             self._write_row_cells(r_idx, row)
             self._updating_table = False
             if self._active_mode == "solve":
                 self._persist_progress()
-            if retry:
-                self._queue.insert(0, r_idx)
-            elif (
-                self.failure_policy == POLICY_STOP_AFTER
-                and self._failures >= max(1, self.max_failures)
-                and self._queue
-            ):
-                self._queue.clear()
-                self._stop_requested = True
-                self._report_persistence_problem(
-                    f"Run stopped after {self._failures} failed row(s) (failure policy)."
-                )
         done_count = self._total_queued - len(self._queue)
         self.progress_bar.setValue(done_count)
 

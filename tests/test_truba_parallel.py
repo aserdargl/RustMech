@@ -1,11 +1,10 @@
-"""Real DoE row lifecycle with controlled out-of-order remote futures."""
+"""Analysis queue lifecycle with controlled out-of-order remote futures."""
 from concurrent.futures import Future
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from truba_remote import RemoteContext
-from doe_studio import POLICY_STOP_AFTER
 from tests import test_doe_run_control as helpers
 
 
@@ -71,19 +70,6 @@ class ParallelBatchTests(unittest.TestCase):
         self.assertTrue(studio._results_path.is_file())
         self.assertTrue(all(row.duration_s is not None for row in studio.rows))
 
-    def test_retry_targets_only_failed_row(self):
-        studio = self.remote_studio(rows=2)
-        studio.max_retries = 1
-        studio.start_batch_solve()
-        self.finish(1, 'Failed: solver error')
-        studio._poll_worker()
-        self.assertEqual([i for i, _ in self.futures], [0, 1, 1])
-        self.finish(0)
-        self.finish(2)
-        studio._poll_worker()
-        self.assertIsNone(studio._active_mode)
-        self.assertEqual([r.attempts for r in studio.rows], [0, 1])
-
     def test_stop_retains_unconfirmed_job_and_stops_all_other_jobs(self):
         studio = self.remote_studio(rows=4)
         studio.start_batch_solve()
@@ -98,18 +84,20 @@ class ParallelBatchTests(unittest.TestCase):
         self.assertIsNone(studio._active_future)
         self.assertIsNone(studio._active_mode)
 
-    def test_failure_policy_drains_active_jobs_and_keeps_unstarted_rows_pending(self):
+    def test_failed_job_frees_its_slot_for_the_next_row(self):
         studio = self.remote_studio(rows=4)
-        studio.failure_policy, studio.max_failures = POLICY_STOP_AFTER, 1
         studio.start_batch_solve()
         self.finish(1, 'Failed: solver error')
         studio._poll_worker()
-        self.assertEqual(len(self.futures), 2)
-        self.assertIsNotNone(studio._active_mode)
+        self.assertEqual([index for index, _ in self.futures], [0, 1, 2])
+        self.assertEqual(studio.rows[1].status, 'Failed: solver error')
+        self.assertEqual(set(studio._parallel_futures), {0, 2})
         self.finish(0)
         studio._poll_worker()
+        self.finish(2)
+        self.finish(3)
+        studio._poll_worker()
         self.assertIsNone(studio._active_mode)
-        self.assertEqual([r.status for r in studio.rows[2:]], ['Pending', 'Pending'])
 
     def test_parallel_materials_keep_independent_snapshots(self):
         from dataclasses import replace

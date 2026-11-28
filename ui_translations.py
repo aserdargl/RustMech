@@ -304,41 +304,25 @@ No case loaded|Yüklenmiş vaka yok
 Project inputs restored. Build or open results explicitly.|Proje girdileri geri yüklendi. Ağ üretimini veya sonuç açmayı açıkça başlatın.
 Project opened. Use Apply to preview; run analysis explicitly.|Proje açıldı. Önizleme için Apply kullanın; analizi açıkça başlatın.
 Sample Settings|Numune Ayarları
-Automatic naming|Otomatik isimlendirme
-Combination Matrix|Kombinasyon Matrisi
-Load selected design|Seçili tasarımı yükle
-1  Add parameters|1  Parametre ekle
-2  Added parameters|2  Eklenen parametreler
 3  Variables|3  Değişkenler
-4. Expanded combination matrix|4. Açık kombinasyon matrisi
 Source value|Kaynak değer
-Remove parameter|Parametreyi kaldır
 Vary|Değişken
 Value 1|Değer 1
 Value 2|Değer 2
 Value 3|Değer 3
-Add parameters, set fixed values and enter one value per variable cell.|Parametre ekleyin, sabit değerleri ayarlayın ve değişken hücrelerine birer değer girin.
 2  Naming sequence|2  İsim sırası
 3  Expanded combination matrix|3  Açık kombinasyon matrisi
 1  Fixed properties|1  Sabit özellikler
 2  Variables|2  Değişkenler
-Include in name|İsme ekle
-Search parameters...|Parametre ara...
-Search this table...|Bu tabloda ara...
 Search column|Aranacak sütun
 All columns|Tüm sütunlar
 Parameter|Parametre
 Value|Değer
 Name|Ad
-+  Add to sequence|+  Sıraya ekle
 Block name|Blok adı
-Edit the selected block name|Seçili bloğun adını düzenle
-Drag blocks to change their order.|Sıralamayı değiştirmek için blokları sürükleyin.
 Separator|Ayırıcı
 Decimal|Ondalık
 Include names|Adları da yaz
-Filename preview|Dosya adı önizlemesi
-Add parameters above|Yukarıdan parametre ekleyin
 Move to variables|Değişkenlere taşı
 Add Variable|Değişken ekle
 +Column|+Sütun
@@ -360,9 +344,7 @@ Material card|Malzeme kartı
 + Value column|+ Değer sütunu
 - Last column|- Son sütun
 Build matrix|Matrisi oluştur
-Add to ML matrix|Makine öğrenmesi matrisine ekle
 Sample name|Numune adı
-Settings changed; rebuild the matrix.|Ayarlar değişti; matrisi yeniden oluşturun.
 Enter fixed properties and one value per variable cell.|Sabit özellikleri girin; değişkenlerin her hücresine bir değer yazın.
 
 STL resolution (mm)|STL çözünürlüğü (mm)
@@ -648,7 +630,6 @@ CSV exported.|CSV dosyası dışa aktarıldı.
 CSV export failed|CSV dışa aktarılamadı
 Choose a different file from the saved experiment matrix.|Kayıtlı deney matrisinden farklı bir dosya seçin.
 Check meshes|Ağları denetle
-Run batch (ANSYS)|Toplu çalıştır (ANSYS)
 Exp ID|Deney no
 Run|Çalıştır
 Mass (g)|Kütle (g)
@@ -898,6 +879,7 @@ Geometry is empty; adjust its parameters.|Geometri boş; parametreleri düzenley
 Dimensions changed. Click Apply to generate geometry.|Ölçüler değişti. Geometriyi üretmek için Uygula'ya tıklayın.
 Generate the geometry preview using the entered structure and dimensions.|Girilen yapı ve ölçülerle geometri önizlemesini oluşturun.
 No Pending Rows|Bekleyen satır yok
+Check at least one unfinished row.|Tamamlanmamış en az bir satırı işaretleyin.
 All checked rows are already marked Completed, or no rows are checked.|İşaretli tüm satırlar tamamlanmış veya hiçbir satır işaretlenmemiş.
 No flow case yet|Henüz akış senaryosu yok
 Build channel / export case|Kanalı oluştur / Senaryoyu dışa aktar

@@ -37,7 +37,6 @@ _CDB_DEGENERATIONS = {
         186, (0, 1, 2, 3, 4, 4, 4, 4, 5, 6, 7, 8, 4, 4, 4, 4, 9, 10, 11, 12),
     ),
 }
-_APDL_NODES_PER_COMMAND = 8
 _QUADRATIC_EDGES = {
     pv.CellType.QUADRATIC_HEXAHEDRON: (8, HEX_EDGES),
     pv.CellType.QUADRATIC_TETRA: (4, TET_EDGES),

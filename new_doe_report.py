@@ -13,7 +13,6 @@ from learning_data import GEOMETRY_KEYS, TRAINING_SHEET
 REPORT_NAME = "toplu_sonuclar.xlsx"
 REPORT_OPTIONS_NAME = "report_options.json"
 LEARNING_CSV_NAME = "deep_learning_dataset.csv"
-LEARNING_RUN_PREFIX = "DeepLearning_"
 FINAL_STATES = {"Completed", "Failed", "Stopped", "Skipped"}
 
 
