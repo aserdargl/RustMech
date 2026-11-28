@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from file_dialog import QFileDialog, _style_dialog_buttons
-from studio_style import STUDIO_STYLESHEET
+from studio_style import CONTROL_HEIGHT, STUDIO_STYLESHEET
 from truba_credentials import state_directory
 from truba_desktop import DesktopSessionMonitor, DesktopStatus
 from truba_job_list import BackgroundJobSync, job_description, tracked_analysis, unfinished_records
@@ -29,9 +29,12 @@ class TrubaSession(QObject):
     connection_changed = Signal(bool)
     status_changed = Signal(object)
     background_updated = Signal(dict, object)
+    sync_enabled_changed = Signal(bool)
 
-    def __init__(self, parent):
+    def __init__(self, parent, preferences=None):
         super().__init__(parent)
+        self.preferences = preferences
+        self.sync_enabled = preferences.value("truba/syncEnabled", True, type=bool) if preferences is not None else True
         self.state_dir = state_directory()
         self.status = DesktopStatus()
         self.monitor = DesktopSessionMonitor(self)
@@ -48,6 +51,18 @@ class TrubaSession(QObject):
     def analysis_auth(self):
         return self.status.session
 
+    def set_sync_enabled(self, enabled):
+        if enabled == self.sync_enabled:
+            return
+        self.sync_enabled = enabled
+        if self.preferences is not None:
+            self.preferences.setValue("truba/syncEnabled", enabled)
+        if not enabled and self.sync_worker is not None:
+            self.sync_worker.requestInterruption()
+        self.sync_enabled_changed.emit(enabled)
+        if enabled:
+            self.sync_background()
+
     def start(self):
         self.monitor.start()
         self.timer.start()
@@ -62,7 +77,7 @@ class TrubaSession(QObject):
 
     def sync_background(self):
         auth = self.analysis_auth()
-        if auth is None or self.sync_worker is not None:
+        if not self.sync_enabled or auth is None or self.sync_worker is not None:
             return
         records = [(path, record) for path, record in unfinished_records(self.state_dir)
                    if tracked_analysis(record) and record.get("submission_attempted")
@@ -479,12 +494,22 @@ class TrubaSyncWindow(QDialog):
         self.refresh_button.setObjectName("secondaryActionBtn")
         self.refresh_button.setAutoDefault(False)
         self.refresh_button.clicked.connect(self._refresh_files)
+        self.sync_toggle = QPushButton()
+        self.sync_toggle.setObjectName("trubaSyncToggle")
+        self.sync_toggle.setCheckable(True)
+        self.sync_toggle.setAutoDefault(False)
+        self.sync_toggle.toggled.connect(session.set_sync_enabled)
+        for button in (self.refresh_button, self.sync_toggle):
+            button.setFixedHeight(CONTROL_HEIGHT)
+            button.setProperty("managesLocalizedWidth", True)
+        actions.addWidget(self.sync_toggle)
         actions.addWidget(self.refresh_button)
         layout.addLayout(actions)
 
         self.timer = QTimer(self, interval=1500)
         self.timer.timeout.connect(self.refresh)
         session.connection_changed.connect(self._connection_changed)
+        session.sync_enabled_changed.connect(self._update_sync_controls)
         language_manager.changed.connect(self._language_changed)
         self._language_changed()
 
@@ -532,10 +557,31 @@ class TrubaSyncWindow(QDialog):
         for button in (self.input_button, self.output_button):
             button.setAccessibleDescription(button.toolTip())
         self._update_remote_button(self.session.analysis_auth())
+        self._update_sync_controls()
+
+    def _update_sync_controls(self):
+        enabled = self.session.sync_enabled
+        self.sync_toggle.setChecked(enabled)
+        self.sync_toggle.setText("SYNC ON" if enabled else "SYNC OFF")
+        self.sync_toggle.setAccessibleName(translate("Automatic result downloads"))
+        self.sync_toggle.setToolTip(translate(
+            "Pause automatic result downloads" if enabled else "Resume automatic result downloads",
+        ))
+        width = max(self.refresh_button.sizeHint().width(), self.sync_toggle.sizeHint().width())
+        self.refresh_button.setFixedWidth(width)
+        self.sync_toggle.setFixedWidth(width)
         self._update_hint()
 
     def _update_hint(self):
-        self.hint.setText(translate("Track jobs in TRUBA WORKS." if self.records else "No saved TRUBA jobs."))
+        if not self.session.sync_enabled:
+            text = "Automatic result downloads are paused."
+        elif not self.records:
+            text = "No saved TRUBA jobs."
+        elif not self.session.connected:
+            text = "Connect in TRUBA to download completed results."
+        else:
+            text = "Completed results download to each analysis folder."
+        self.hint.setText(translate(text))
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -695,6 +741,7 @@ class TrubaSyncWindow(QDialog):
             self.folder_dialog.view.show_folder(None, "")
         if self.isVisible():
             self._select(self.job_table.currentRow())
+            self._update_hint()
 
     def shutdown(self):
         self.timer.stop()

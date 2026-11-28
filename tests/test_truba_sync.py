@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from stat import S_IFDIR, S_IFREG
 from types import SimpleNamespace
@@ -9,6 +10,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMenu, QToolButton
 
 from truba_desktop import DesktopStatus
+from truba_jobs import HOST
 from truba_shared_session import DesktopSession
 from truba_sync import TrubaSession, TrubaSyncWindow
 from ui_language import LanguageManager
@@ -19,7 +21,7 @@ def sync_window(tmp_path):
     app = QApplication.instance() or QApplication([])
     settings = QSettings(str(tmp_path / "ui.ini"), QSettings.Format.IniFormat)
     language = LanguageManager(app, settings)
-    session = TrubaSession(None)
+    session = TrubaSession(None, settings)
     session.state_dir = tmp_path
     window = TrubaSyncWindow(session, language)
     window.show()
@@ -27,6 +29,7 @@ def sync_window(tmp_path):
         yield window
     finally:
         window.shutdown()
+        session.shutdown()
         window.close()
         language.shutdown()
 
@@ -46,6 +49,46 @@ def click_folder(path, name):
     path.scroll.ensureWidgetVisible(crumb, 0, 0)
     assert path.childAt(crumb.mapTo(path, crumb.rect().center())) is crumb
     QTest.mouseClick(crumb, Qt.MouseButton.LeftButton)
+
+
+def test_sync_toggle_pauses_and_resumes_automatic_result_downloads(sync_window, tmp_path):
+    window = sync_window
+    session = window.session
+    auth = DesktopSession("tester", 10000, "a" * 64)
+    run = tmp_path / "analysis"
+    run.mkdir()
+    registry = tmp_path / "jobs" / "analysis.json"
+    registry.parent.mkdir()
+    record = dict(host=HOST, username=auth.username, operation="mechanical", background=True,
+                  submission_attempted=True, state="PENDING|Priority", local_directory=str(run))
+    registry.write_text(json.dumps(record), encoding="utf-8")
+
+    def download(saved, _auth):
+        (run / "output").mkdir()
+        (run / "output" / "result.json").write_text("{}", encoding="utf-8")
+        registry.write_text(json.dumps({**saved, "state": "downloaded"}), encoding="utf-8")
+        return {}, run
+
+    assert window.sync_toggle.text() == "SYNC ON"
+    window.sync_toggle.click()
+    assert window.sync_toggle.text() == "SYNC OFF"
+    restored = TrubaSession(None, session.preferences)
+    assert not restored.sync_enabled
+    restored.shutdown()
+    with patch("truba_sync.RemoteFolderView.show_folder"), \
+            patch("truba_job_list.sync_background_analysis", side_effect=download) as retrieve:
+        session._status_changed(DesktopStatus(auth))
+        window.refresh_button.click()
+        retrieve.assert_not_called()
+        assert not (run / "output").exists()
+
+        window.sync_toggle.click()
+        assert wait_until(lambda: session.sync_worker is None)
+        retrieve.assert_called_once_with(record, auth)
+        assert window.sync_toggle.text() == "SYNC ON"
+        window.refresh()
+        assert Path(window.output_path.folder) == run / "output"
+        assert (run / "output" / "result.json").is_file()
 
 
 def test_sync_local_pickers_show_nested_folders_without_a_saved_job(sync_window, tmp_path, monkeypatch):

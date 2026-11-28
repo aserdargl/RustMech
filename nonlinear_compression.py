@@ -430,7 +430,7 @@ class RustMechDialog(QDialog):
         self.brand_subtitle_lbl.setTextFormat(Qt.TextFormat.PlainText)
         self.brand_subtitle_lbl.setMaximumWidth(320)
         brand_layout.addWidget(self.brand_subtitle_lbl)
-        self.truba_session = TrubaSession(self)
+        self.truba_session = TrubaSession(self, self.solver_profile_store.settings)
         self.truba_session.background_updated.connect(self._background_analysis_updated)
         self.truba_session.status_changed.connect(self._update_hpc_button)
         self.truba_button = _WorkspaceCommandButton("HPC")
@@ -4547,7 +4547,7 @@ def main() -> int:
     if workspace == "md":
         from esen_workspace import EsenWorkspace
 
-        session = TrubaSession(app)
+        session = TrubaSession(app, profiles.settings)
         try:
             dialog = EsenWorkspace(session, standalone=True)
             try:

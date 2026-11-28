@@ -1399,6 +1399,12 @@ COMPLETING|Tamamlanıyor
 SUSPENDED|Askıda
 Analysis code / purpose|Analiz kodu / Açıklama
 No saved TRUBA jobs.|Kayıtlı TRUBA işi yok.
+Automatic result downloads|Otomatik sonuç indirme
+Pause automatic result downloads|Otomatik sonuç indirmeyi duraklat
+Resume automatic result downloads|Otomatik sonuç indirmeyi sürdür
+Automatic result downloads are paused.|Otomatik sonuç indirme duraklatıldı.
+Connect in TRUBA to download completed results.|Tamamlanan sonuçları indirmek için TRUBA’ya bağlanın.
+Completed results download to each analysis folder.|Tamamlanan sonuçlar her analizin kendi klasörüne indirilir.
 Background analyses update and download automatically when connected.|TRUBA'ya bağlanınca analiz durumları güncellenir ve sonuçlar otomatik indirilir.
 Preparing analysis for TRUBA…|Analiz TRUBA için hazırlanıyor…
 Preparing analysis…|Analiz hazırlanıyor…

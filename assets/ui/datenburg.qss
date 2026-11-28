@@ -250,6 +250,13 @@ QLabel#syncRemoteHeading {
     font-size: 14px; padding-left: 6px;
 }
 QToolButton#syncAddressButton, QToolButton#syncAddressButton:focus { padding: 0; }
+QPushButton#trubaSyncToggle { color: #FFFFFF; background: #DC2626; border-color: #991B1B; }
+QPushButton#trubaSyncToggle:hover { background: #B91C1C; }
+QPushButton#trubaSyncToggle:pressed { background: #991B1B; }
+QPushButton#trubaSyncToggle:checked { background: #15803D; border-color: #166534; }
+QPushButton#trubaSyncToggle:checked:hover { background: #166534; }
+QPushButton#trubaSyncToggle:checked:pressed { background: #14532D; }
+QPushButton#trubaSyncToggle:focus { border-color: #0F172A; }
 #kpiCard { background: #F8FAFC; border: 1px solid #CBD5E1; border-radius: 2px; }
 #kpiTitle { color: #666666; font-size: 11px; }
 #kpiValue { color: #242424; font-size: 13px; font-weight: 400; }
