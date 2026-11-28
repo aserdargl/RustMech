@@ -42,7 +42,7 @@ class DoEWindowTests(unittest.TestCase):
             del self.app._rustmech_window_state
         self.temp.cleanup()
 
-    def test_geometry_maximized_state_and_both_splitters_restore(self):
+    def test_geometry_maximized_state_and_both_methods_splitters_restore(self):
         from nonlinear_compression import RustMechDialog
         from solver_profiles import SolverProfileStore
 
@@ -59,15 +59,17 @@ class DoEWindowTests(unittest.TestCase):
         first.move(90, 80)
         self.app.processEvents()
         first.doe.splitter.setSizes([360, 660])
-        first.doe.variables_splitter.setSizes([285, 395])
+        first.doe.variables_splitter.setSizes([370, 295])
         first.navigation.buttons.button(1).click()
         self.app.processEvents()
-        first.lhs.splitter.setSizes([440, 580])
+        first.lhs.splitter.setSizes([420, 610])
+        first.lhs.variables_splitter.setSizes([390, 215])
         self.app.processEvents()
         frame = first.frameGeometry()
         doe_sizes = first.doe.splitter.sizes()
         variable_sizes = first.doe.variables_splitter.sizes()
         lhs_sizes = first.lhs.splitter.sizes()
+        lhs_variable_sizes = first.lhs.variables_splitter.sizes()
         first.showMaximized()
         self.app.processEvents()
         first.close()
@@ -86,3 +88,4 @@ class DoEWindowTests(unittest.TestCase):
         second.navigation.buttons.button(1).click()
         self.app.processEvents()
         self.assertEqual(second.lhs.splitter.sizes(), lhs_sizes)
+        self.assertEqual(second.lhs.variables_splitter.sizes(), lhs_variable_sizes)

@@ -174,7 +174,7 @@ class NewDoeTests(unittest.TestCase):
             finally:
                 workbook.close()
 
-    def test_experimental_design_places_active_controls_below_the_method_buttons(self):
+    def test_experimental_design_places_active_controls_next_to_the_method_buttons(self):
         page = self.page()
         self.assertTrue(page.loaded)
         self.assertEqual(self.window.doe_button.text(), "Experimental Design")
@@ -200,39 +200,32 @@ class NewDoeTests(unittest.TestCase):
         page.window().resize(1060, 720)
         self.app.processEvents()
         self.assertEqual(page.window().width(), 1060)
-        columns = (page.analysis_settings, page.variations, page.preview)
-        self.assertTrue(all(column.isVisible() for column in columns))
-        for left, right in zip(columns, columns[1:]):
-            self.assertLess(left.mapToGlobal(left.rect().topRight()).x(), right.mapToGlobal(QPoint()).x())
-        self.assertGreater(page.analysis_settings.mapToGlobal(QPoint()).y(),
-                           analysis.mapToGlobal(analysis.rect().bottomLeft()).y())
-        self.assert_doe_table_headers_aligned(page)
-
-        lhs_button.click()
-        self.assertTrue(lhs_button.isChecked())
         lhs = self.window.lhs_page
-        self.assertTrue(lhs.isVisible())
-        self.assertTrue(lhs.input_tabs.tabBar().isHidden())
-        self.assertEqual(lhs.settings_button.size(), lhs.variables_button.size())
-        self.assertEqual(lhs.rename.size(), lhs.settings_button.size())
-        self.assertEqual(lhs.variables_button.accessibleName(), "Variable Settings")
-        lhs.variables_button.setFocus()
-        QTest.keyClick(lhs.variables_button, Qt.Key.Key_Space)
-        self.assertIs(lhs.input_tabs.currentWidget(), lhs.variations)
-        self.assertTrue(lhs.variables_button.isChecked())
-        QTest.keyClick(lhs.variations, Qt.Key.Key_Tab, Qt.KeyboardModifier.ControlModifier)
-        self.assertIs(lhs.input_tabs.currentWidget(), lhs.analysis_settings)
-        self.assertTrue(lhs.settings_button.isChecked())
-        lhs.variables_button.click()
-        lhs_button.click()
-        self.assertIs(lhs.input_tabs.currentWidget(), lhs.analysis_settings)
+        for button, current in ((doe_button, page), (lhs_button, lhs)):
+            button.click()
+            self.app.processEvents()
+            self.assertTrue(button.isChecked())
+            self.assertTrue(current.operation.isVisible())
+            self.assertEqual(current.operation.mapToGlobal(QPoint()).y(),
+                             training_button.mapToGlobal(QPoint()).y())
+            self.assertGreater(current.operation.mapToGlobal(QPoint()).x(),
+                               training_button.mapToGlobal(training_button.rect().topRight()).x())
+            columns = (current.analysis_settings, current.variations, current.preview)
+            self.assertTrue(all(column.isVisible() for column in columns))
+            for left, right in zip(columns, columns[1:]):
+                self.assertLess(left.mapToGlobal(left.rect().topRight()).x(), right.mapToGlobal(QPoint()).x())
+            self.assertEqual(current.window().width(), 1060)
+            self.assertGreater(current.analysis_settings.mapToGlobal(QPoint()).y(),
+                               current.operation.mapToGlobal(current.operation.rect().bottomLeft()).y())
+            self.assert_doe_table_headers_aligned(current)
 
         training_button.click()
         self.assertTrue(training_button.isChecked())
         self.assertTrue(page.window().training.isVisible())
         self.assertFalse(page.isVisible())
+        self.assertFalse(lhs.operation.isVisible())
         doe_button.click()
-        self.assertTrue(all(column.isVisible() for column in columns))
+        self.assertTrue(all(column.isVisible() for column in (page.analysis_settings, page.variations, page.preview)))
 
     def lhs_page(self):
         self.page().window().navigation.buttons.button(1).click()
@@ -248,8 +241,6 @@ class NewDoeTests(unittest.TestCase):
             page.window().navigation.buttons.button(int(page.sampling)).click()
             grid = next(factor for factor in page.factors if factor.path == ("grid",))
             grid.variable.click()
-            if page.sampling:
-                page.variables_button.click()
             self.app.processEvents()
             self.assertTrue(grid.first.isVisible())
             grid.first.setValue(bounds[0])
@@ -299,7 +290,7 @@ class NewDoeTests(unittest.TestCase):
         self.assertTrue(page.variations.isRowHidden(grid.variation_row))
         grid.variable.click()
         stiffness.variable.click()
-        page.input_tabs.setCurrentWidget(page.variations)
+        self.app.processEvents()
         self.assertFalse(page.variations.isRowHidden(grid.variation_row))
         self.assertTrue(page.variations.isRowHidden(fields["distribution",].variation_row))
         self.assertTrue(grid.first.isVisible())
@@ -550,6 +541,17 @@ class NewDoeTests(unittest.TestCase):
         self.assertEqual(factor.levels_for_matrix(), [3.125])
         self.assertFalse(page.rows)
         factor.variable.setChecked(True)
+        factor.mode.setCurrentIndex(factor.mode.findData("list"))
+        self.app.processEvents()
+        self.assertTrue(factor.selection.isVisible())
+        self.assertEqual(factor.selection.size(), factor.mode.size())
+        self.assertEqual(factor.selection.mapToGlobal(QPoint()).x(), factor.mode.mapToGlobal(QPoint()).x())
+        categorical = next(item for item in page.factors if item.path == ("settings", "structure_family"))
+        self.assertEqual(categorical.fixed.size(), factor.fixed.size())
+        factor.mode.setCurrentIndex(factor.mode.findData("bounds"))
+        self.app.processEvents()
+        self.assertEqual(factor.first.size(), factor.fixed.size())
+        self.assertEqual(factor.last.size(), factor.fixed.size())
         self.assertIsInstance(factor.first, QLineEdit)
         self.assertIsInstance(factor.last, QLineEdit)
         factor.first.clear()

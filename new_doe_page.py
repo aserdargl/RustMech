@@ -9,12 +9,12 @@ from pathlib import Path
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPoint, QSignalBlocker, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QIcon
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox,
                                QDialog, QDoubleSpinBox, QFormLayout, QHeaderView,
                                QHBoxLayout, QLabel, QLayout, QLineEdit, QListView, QListWidget, QListWidgetItem,
                                QMainWindow, QMenu, QPushButton,
                                QScrollArea, QSpinBox, QSplitter, QStyle,
-                               QStackedWidget, QTabWidget, QTableView, QTableWidget, QTableWidgetItem,
+                               QStackedWidget, QTableView, QTableWidget, QTableWidgetItem,
                                QVBoxLayout, QWidget)
 
 from material_catalog import builtin_materials
@@ -39,7 +39,7 @@ NUMBER_WIDTH = 110
 CONTROL_GAP = 3
 SETTINGS_PADDING = 1
 DEFAULT_SETTINGS_WIDTH = 350
-DEFAULT_VARIABLES_WIDTH = 345
+DEFAULT_VARIABLES_WIDTH = 410
 # The shared table style uses 3 px of horizontal padding, 1 px vertically and a 1 px grid line.
 CELL_HORIZONTAL_ALLOWANCE = 7 + 2 * SETTINGS_PADDING
 CELL_VERTICAL_ALLOWANCE = 3 + 2 * SETTINGS_PADDING
@@ -173,12 +173,12 @@ def names_from_rule(rows, rule):
 
 def number(value, source, bounds=None):
     if bounds is not None:
-        return NumericLineEdit(value, *bounds, width=NUMBER_WIDTH)
+        return NumericLineEdit(value, *bounds, width=COMBO_WIDTH)
     if isinstance(source, (QSpinBox, QDoubleSpinBox)):
         return NumericLineEdit(value, min(value, source.minimum()), max(value, source.maximum()),
-                               width=NUMBER_WIDTH)
+                               width=COMBO_WIDTH)
     bound = 2147483647 if type(value) is int else max(1e15, abs(value))
-    return NumericLineEdit(value, -bound, bound, width=NUMBER_WIDTH)
+    return NumericLineEdit(value, -bound, bound, width=COMBO_WIDTH)
 
 
 def text_field(value=""):
@@ -247,6 +247,7 @@ class Factor:
             self.fixed = CompactComboBox()
             self.selection = QPushButton("Select values")
             self.selection.setFixedHeight(CONTROL_HEIGHT)
+            self.selection.setProperty("managesLocalizedWidth", True)
             self.menu = QMenu(self.selection)
             self.selection.setMenu(self.menu)
             for title, data in self.choices:
@@ -319,6 +320,8 @@ class Factor:
             self.selection.setPlaceholderText('["value 1", "value 2"]')
             self.selection.setToolTip("Enter the levels as a JSON list.")
             self.selection.textChanged.connect(changed)
+        self.fixed.setFixedWidth(COMBO_WIDTH)
+        self.selection.setFixedWidth(COMBO_WIDTH)
         levels = QWidget()
         controls = QVBoxLayout(levels)
         controls.setContentsMargins(SETTINGS_PADDING, SETTINGS_PADDING, SETTINGS_PADDING, SETTINGS_PADDING)
@@ -329,12 +332,11 @@ class Factor:
                 self.mode.setParent(levels)
                 self.mode.hide()
             else:
-                controls.addWidget(self.mode)
+                controls.addWidget(self.mode, alignment=Qt.AlignmentFlag.AlignLeft)
                 height += CONTROL_HEIGHT + controls.spacing()
             controls.addWidget(self.level_entry)
         else:
-            alignment = Qt.AlignmentFlag.AlignLeft if self.choices else Qt.AlignmentFlag(0)
-            controls.addWidget(self.selection, alignment=alignment)
+            controls.addWidget(self.selection, alignment=Qt.AlignmentFlag.AlignLeft)
         variations.setCellWidget(variation_row, 1, levels)
         variations.setRowHeight(variation_row, height + CELL_VERTICAL_ALLOWANCE)
         table.setCellWidget(row, 2, self.fixed)
@@ -921,26 +923,6 @@ class NewDoePage(QWidget):
         self.variations = self.table(["Parameter", "Values"])
         self.variations.setAccessibleName("Variable Settings")
         self.variations.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        if sampling:
-            self.input_tabs = QTabWidget()
-            self.input_tabs.addTab(self.analysis_settings, "LHS")
-            self.input_tabs.addTab(self.variations, "Variable Settings")
-            self.input_tabs.tabBar().hide()
-            self.settings_button = QPushButton("Settings")
-            self.variables_button = QPushButton("Variable")
-            self.variables_button.setAccessibleName("Variable Settings")
-            self.variables_button.setToolTip("Variable Settings")
-            input_buttons = QButtonGroup(self)
-            for index, button in enumerate((self.settings_button, self.variables_button)):
-                button.setCheckable(True)
-                button.setAutoDefault(False)
-                button.setProperty("managesLocalizedWidth", True)
-                button.setFixedSize(SELECTOR_BUTTON_WIDTH, CONTROL_HEIGHT)
-                input_buttons.addButton(button, index)
-                operation_row.addWidget(button)
-            self.settings_button.setChecked(True)
-            input_buttons.idClicked.connect(self.input_tabs.setCurrentIndex)
-            self.input_tabs.currentChanged.connect(lambda index: input_buttons.button(index).setChecked(True))
         operation_row.addWidget(self.operation)
         operation_row.addStretch()
         self.rename = QPushButton("Rename")
@@ -982,8 +964,9 @@ class NewDoePage(QWidget):
         settings_layout = QVBoxLayout(settings_panel)
         settings_layout.setContentsMargins(SETTINGS_PADDING, 0, SETTINGS_PADDING, 0)
         settings_layout.setSpacing(2)
+        settings_panel.setMinimumWidth(DEFAULT_SETTINGS_WIDTH)
+        settings_layout.addWidget(self.analysis_settings, 1)
         if sampling:
-            settings_layout.addWidget(self.input_tabs, 1)
             self.lhs_count = NumericLineEdit(100, 2, 5000)
             self.lhs_seed = NumericLineEdit(42, 1, 999999)
             sampling_group = SidebarGroupBox("LHS parameters")
@@ -996,9 +979,6 @@ class NewDoePage(QWidget):
             settings_layout.addWidget(sampling_group)
             for control in (self.lhs_count, self.lhs_seed):
                 control.valueChanged.connect(self.inputs_changed)
-        else:
-            settings_panel.setMinimumWidth(DEFAULT_SETTINGS_WIDTH)
-            settings_layout.addWidget(self.analysis_settings, 1)
         self.apply_label = "Generate ML matrix" if sampling else "Apply"
         self.apply_button = QPushButton(self.apply_label)
         self.apply_button.setProperty("primary", True)
@@ -1031,33 +1011,29 @@ class NewDoePage(QWidget):
         self.splitter.setHandleWidth(7)
         self.splitter.setChildrenCollapsible(False)
         self.splitter.addWidget(settings_panel)
-        if sampling:
-            self.splitter.addWidget(matrix_panel)
-            self.splitter.setSizes([DEFAULT_SETTINGS_WIDTH, 600])
-            command_layout = matrix_layout
-        else:
-            variables_panel = QWidget()
-            variables_layout = QVBoxLayout(variables_panel)
-            variables_layout.setContentsMargins(0, 0, 0, 0)
-            variables_layout.setSpacing(2)
-            self.variations.setMinimumWidth(260)
-            variables_layout.addWidget(self.variations, 1)
-            # Keep the existing settings divider state and save the new divider separately.
-            self.variables_splitter = QSplitter(Qt.Orientation.Horizontal)
-            self.variables_splitter.setObjectName("newDoeVariablesAndMatrix")
-            self.variables_splitter.setHandleWidth(7)
-            self.variables_splitter.setChildrenCollapsible(False)
-            self.variables_splitter.addWidget(variables_panel)
-            self.variables_splitter.addWidget(matrix_panel)
-            self.variables_splitter.setStretchFactor(1, 1)
-            self.variables_splitter.setSizes([DEFAULT_VARIABLES_WIDTH, 480])
-            results_panel = QWidget()
-            command_layout = QVBoxLayout(results_panel)
-            command_layout.setContentsMargins(0, 0, 0, 0)
-            command_layout.setSpacing(0)
-            command_layout.addWidget(self.variables_splitter, 1)
-            self.splitter.addWidget(results_panel)
-            self.splitter.setSizes([DEFAULT_SETTINGS_WIDTH, DEFAULT_VARIABLES_WIDTH + 480])
+        variables_panel = QWidget()
+        variables_layout = QVBoxLayout(variables_panel)
+        variables_layout.setContentsMargins(0, 0, 0, 0)
+        variables_layout.setSpacing(2)
+        self.variations.setMinimumWidth(360)
+        variables_layout.addWidget(self.variations, 1)
+        # Keep the existing settings divider state and save the new divider separately.
+        self.variables_splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.variables_splitter.setObjectName(
+            "learningOperationVariablesAndMatrix" if sampling else "newDoeVariablesAndMatrix")
+        self.variables_splitter.setHandleWidth(7)
+        self.variables_splitter.setChildrenCollapsible(False)
+        self.variables_splitter.addWidget(variables_panel)
+        self.variables_splitter.addWidget(matrix_panel)
+        self.variables_splitter.setStretchFactor(1, 1)
+        self.variables_splitter.setSizes([DEFAULT_VARIABLES_WIDTH, 480])
+        results_panel = QWidget()
+        command_layout = QVBoxLayout(results_panel)
+        command_layout.setContentsMargins(0, 0, 0, 0)
+        command_layout.setSpacing(0)
+        command_layout.addWidget(self.variables_splitter, 1)
+        self.splitter.addWidget(results_panel)
+        self.splitter.setSizes([DEFAULT_SETTINGS_WIDTH, DEFAULT_VARIABLES_WIDTH + 480])
         self.splitter.setStretchFactor(1, 1)
         layout.addWidget(self.splitter, 1)
         self.status = QLabel()
@@ -1077,11 +1053,6 @@ class NewDoePage(QWidget):
         for button in self.commands:
             command_row.addWidget(button)
         command_layout.addLayout(command_row)
-        if sampling:
-            self.input_tabs.currentChanged.connect(self.align_matrix_top)
-        else:
-            for table in (self.variations, self.preview):
-                table.horizontalHeader().setFixedHeight(CONTROL_HEIGHT)
         self.run.setEnabled(False)
         self.stop.setEnabled(False)
         self.open.setEnabled(False)
@@ -1173,20 +1144,13 @@ class NewDoePage(QWidget):
         self.align_matrix_top()
 
     def align_matrix_top(self, *_):
-        if self.sampling and self.input_tabs.currentWidget() is self.variations:
-            left_header = self.variations.horizontalHeader()
-            top = left_header.mapTo(self.splitter, QPoint()).y()
-            height = left_header.height()
-        else:
-            viewport = self.inputs.viewport()
-            top = viewport.mapTo(self.splitter, QPoint()).y()
-            height = CONTROL_HEIGHT
-            first = next(iter(self.sections.values()), None)
-            if first is not None:
-                top += self.inputs.widget().layout().contentsMargins().top() + first.header_rect().top()
-        tables = (self.preview,) if self.sampling else (self.variations, self.preview)
-        for table in tables:
-            table.horizontalHeader().setFixedHeight(height)
+        viewport = self.inputs.viewport()
+        top = viewport.mapTo(self.splitter, QPoint()).y()
+        first = next(iter(self.sections.values()), None)
+        if first is not None:
+            top += self.inputs.widget().layout().contentsMargins().top() + first.header_rect().top()
+        for table in (self.variations, self.preview):
+            table.horizontalHeader().setFixedHeight(CONTROL_HEIGHT)
             panel = table.parentWidget()
             layout = panel.layout()
             inset = max(0, top - panel.mapTo(self.splitter, QPoint()).y() - table.frameWidth())
@@ -1392,14 +1356,7 @@ class NewDoePage(QWidget):
                     factor.fixed.activated.connect(
                         lambda index, factor=factor: self.apply_selected_material(factor.fixed.itemData(index),
                                                                                  factor.path))
-            values_width = 2 * NUMBER_WIDTH + CONTROL_GAP
-            for button in self.variations.findChildren(QPushButton):
-                button.ensurePolished()
-                width = max(button.fontMetrics().horizontalAdvance(label)
-                            for label in ("Select values", turkish("Select values"))) + 28
-                button.setProperty("managesLocalizedWidth", True)
-                button.setFixedWidth(width)
-                values_width = max(values_width, width)
+            values_width = 2 * COMBO_WIDTH + CONTROL_GAP
             self.variations.setColumnWidth(1, values_width + CELL_HORIZONTAL_ALLOWANCE)
             self.loaded = True
             self._loaded_operation = op
@@ -1730,9 +1687,7 @@ class NewDoePage(QWidget):
             show_restored_window(self.truba_jobs_window)
 
     def lock(self, busy):
-        editors = ((self.settings_button, self.variables_button, self.input_tabs) if self.sampling
-                   else (self.analysis_settings, self.variations))
-        for widget in (self.operation, *editors, self.apply_button, self.run_settings):
+        for widget in (self.operation, self.analysis_settings, self.variations, self.apply_button, self.run_settings):
             widget.setEnabled(not busy)
         self.run.setEnabled(not busy and self.matrix_current)
         self.rename.setEnabled(not busy and self.matrix_current)
@@ -2176,17 +2131,17 @@ class DoEStudioWindow(ExperimentWindow):
         pages.currentChanged.connect(controls.setCurrentIndex)
         self.navigation = DoENavigation(pages, ("DoE", "LHS", "Training"))
         self.navigation.buttons.idClicked.connect(self.select_page)
-        header_layout = QVBoxLayout()
+        header_layout = QHBoxLayout()
         header_layout.setContentsMargins(8, 0, 0, 0)
-        header_layout.setSpacing(2)
-        header_layout.addWidget(self.navigation, alignment=Qt.AlignmentFlag.AlignLeft)
-        header_layout.addWidget(controls)
+        header_layout.setSpacing(CONTROL_GAP)
+        header_layout.addWidget(self.navigation)
+        header_layout.addWidget(controls, 1)
         layout.addLayout(header_layout)
         layout.addWidget(pages, 1)
         header_controls = (
             *(self.navigation.buttons.button(index) for index in range(3)),
             self.doe.operation, self.doe.rename,
-            self.lhs.settings_button, self.lhs.variables_button, self.lhs.operation, self.lhs.rename,
+            self.lhs.operation, self.lhs.rename,
         )
         for current, following in zip(header_controls, header_controls[1:]):
             QWidget.setTabOrder(current, following)
@@ -2201,9 +2156,7 @@ class DoEStudioWindow(ExperimentWindow):
             store.settings.setValue(key, store.settings.value(previous))
 
     def select_page(self, index):
-        if index == 1:
-            self.lhs.input_tabs.setCurrentIndex(0)
-        elif index == 2:
+        if index == 2:
             datasets = [page.directory / LEARNING_CSV_NAME for page in (self.doe, self.lhs)
                         if page.directory is not None and (page.directory / LEARNING_CSV_NAME).is_file()]
             self.training.restore_source(datasets)
