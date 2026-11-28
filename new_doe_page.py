@@ -549,7 +549,7 @@ class ExperimentMatrix(QAbstractTableModel):
 
 
 class DoeTrubaJobsWindow(QMainWindow):
-    """Slurm jobs confirmed for the latest TRUBA run from this DoE page."""
+    """Slurm jobs confirmed for runs submitted from this page."""
 
     def __init__(self, parent):
         super().__init__(parent, Qt.WindowType.Window)
@@ -560,9 +560,9 @@ class DoeTrubaJobsWindow(QMainWindow):
         layout = QVBoxLayout(content)
         layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(7)
-        self.table = QTableWidget(0, 3)
+        self.table = QTableWidget(0, 4)
         self.table.setAccessibleName("TRUBA jobs")
-        self.table.setHorizontalHeaderLabels(["Experiments", "Slurm ID", "Status"])
+        self.table.setHorizontalHeaderLabels(["Experiments", "Slurm ID", "Status", "Results folder"])
         self.table.setAlternatingRowColors(True)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -571,6 +571,7 @@ class DoeTrubaJobsWindow(QMainWindow):
         self.table.verticalHeader().setDefaultSectionSize(CONTROL_HEIGHT)
         self.table.setColumnWidth(0, 120)
         self.table.setColumnWidth(1, 105)
+        self.table.setColumnWidth(2, 190)
         self.table.horizontalHeader().setStretchLastSection(True)
         layout.addWidget(self.table)
         self.notice = QLabel()
@@ -587,6 +588,7 @@ class DoeTrubaJobsWindow(QMainWindow):
         self.table.itemSelectionChanged.connect(self.update_results_button)
         self.setCentralWidget(content)
         self.job_rows = {}
+        self.notice_directory = None
 
     def selected_results_directory(self):
         rows = self.table.selectionModel().selectedRows(0)
@@ -606,27 +608,29 @@ class DoeTrubaJobsWindow(QMainWindow):
             return
         QDesktopServices.openUrl(QUrl.fromLocalFile(directory))
 
-    def begin(self):
-        self.job_rows.clear()
-        self.table.setRowCount(0)
-        self.results_button.setEnabled(False)
-        self.notice.setText("Submitting analysis to TRUBA…")
+    def begin(self, directory):
+        self.notice_directory = directory
+        self.notice.setText(f"{directory.name} · {translate('Submitting analysis to TRUBA…')}")
         show_restored_window(self)
 
-    def update_job(self, experiment, record):
+    def update_job(self, directory, experiment, record):
         job_id = record.get("job_id")
         if not job_id:
             return
         from truba_job_list import background_status
 
-        row = self.job_rows.get(experiment)
+        key = (directory, experiment)
+        row = self.job_rows.get(key)
         if row is None:
             row = self.table.rowCount()
-            self.job_rows[experiment] = row
+            self.job_rows[key] = row
             self.table.insertRow(row)
             self.table.setItem(row, 0, QTableWidgetItem(experiment))
             self.table.setItem(row, 1, QTableWidgetItem())
             self.table.setItem(row, 2, QTableWidgetItem())
+            folder = QTableWidgetItem(directory.name)
+            folder.setToolTip(str(directory))
+            self.table.setItem(row, 3, folder)
         self.table.item(row, 1).setText(str(job_id))
         state = record.get("state", "")
         local_directory = record.get("local_directory")
@@ -637,7 +641,8 @@ class DoeTrubaJobsWindow(QMainWindow):
         status = "Cancelled" if stage.lower() == "cancelled" else background_status({"state": stage})
         self.table.item(row, 2).setText(status)
         self.table.item(row, 2).setToolTip(state)
-        self.notice.clear()
+        if directory == self.notice_directory:
+            self.notice.clear()
 
 
 class DoeRunDialog(QDialog):
@@ -886,11 +891,9 @@ class NewDoePage(QWidget):
         self.rows = []
         self.matrix_current = False
         self.factors = []
-        self.job = self.directory = None
+        self.active_runs = []
+        self.blocking_run = self.latest_run = self.preview_run = None
         self.truba_jobs_window = None
-        self.submitted_rows = {}
-        self.pending_checks = deque()
-        self.separate_remote = False
         self.loaded = False
         self.timer = QTimer(self, interval=200)
         self.timer.timeout.connect(self.advance)
@@ -1096,7 +1099,7 @@ class NewDoePage(QWidget):
         return dialog
 
     def open_rename(self):
-        if not self.matrix_current or not self.rows or self.timer.isActive():
+        if not self.matrix_current or not self.rows or self.blocking_run is not None:
             return
         dialog = DoeRenameDialog(self, self.sheet.columns, self.current_name_rule(self.sheet.columns),
                                  self.rows, self.default_names())
@@ -1165,6 +1168,7 @@ class NewDoePage(QWidget):
         self.operation.setFixedWidth(width)
 
     def invalidate(self, *_):
+        self.preview_run = None
         self.matrix_current = False
         self.run.setEnabled(False)
         self.rename.setEnabled(False)
@@ -1517,7 +1521,7 @@ class NewDoePage(QWidget):
                 self.status.setText(str(error))
 
     def apply_fft_material(self, card):
-        if self.operation.currentData() != "fft_solve" or self.timer.isActive():
+        if self.operation.currentData() != "fft_solve" or self.blocking_run is not None:
             return
         self.apply_selected_material(card.to_dict(), ("settings", "material_card"))
 
@@ -1582,7 +1586,7 @@ class NewDoePage(QWidget):
         return self._name_rule if available.issuperset(self._name_rule) else ()
 
     def create(self):
-        if not self.loaded or self.timer.isActive():
+        if not self.loaded or self.blocking_run is not None:
             return
         for field in self.input_tabs.findChildren(NumericLineEdit):
             field.interpretText()
@@ -1627,7 +1631,7 @@ class NewDoePage(QWidget):
         self.save_draft()
 
     def start(self, *, remote=None, separate=True, batch_size=None, parallel_experiments=1):
-        if not self.matrix_current or not self.rows or self.timer.isActive():
+        if not self.matrix_current or not self.rows or self.blocking_run is not None:
             return
         directory = choose_analysis_results_folder(self)
         if directory is None:
@@ -1659,20 +1663,11 @@ class NewDoePage(QWidget):
         except OSError as error:
             self.status.setText(str(error))
             return
-        self.controller = controller if remote else None
-        self.grouped_remote = remote and not separate
-        self.separate_remote = remote and separate
         if batch_size is None:
             _, batch_size = self.run_options(self.operation.currentData())
-        self.batch_size = batch_size if self.separate_remote else 1
-        self.submission_size = 1
-        self.submitted_rows.clear()
-        self.pending_checks.clear()
-        self.remote_id = None
-        self.predecessor_job_id = None
-        self.stop_requested = False
-        self.directory = directory
-        self.index = self.failures = 0
+        run = DoeRun(self, directory, controller if remote else None, separate, batch_size)
+        self.active_runs.append(run)
+        self.blocking_run = self.latest_run = self.preview_run = run
         for i in range(len(self.rows)):
             self.sheet.set_state(i, "Queued")
         self.open.setEnabled(True)
@@ -1683,19 +1678,23 @@ class NewDoePage(QWidget):
                 if self.sampling:
                     self.truba_jobs_window.setObjectName("learningTrubaJobsWindow")
             self.truba_jobs_button.show()
-            self.truba_jobs_window.begin()
-        if self.grouped_remote:
+            self.truba_jobs_window.begin(directory)
+        if run.grouped_remote:
             try:
                 if parallel_experiments > 1 and len(self.rows) > 1:
                     request["parallel_experiments"] = min(parallel_experiments, len(self.rows))
-                self.job = launch(request, self.directory, controller)
+                run.job = launch(request, directory, controller)
             except Exception as error:
-                self.finish_remote("Failed", str(error))
+                run.finish_remote("Failed", str(error))
                 return
             self.status.setText(translate("Running experiment matrix on TRUBA."))
         self.timer.start()
-        if not self.grouped_remote:
-            self.advance()
+        if not run.grouped_remote:
+            run.advance()
+
+    @property
+    def directory(self):
+        return self.latest_run.directory if self.latest_run else None
 
     def open_truba_jobs(self):
         if self.truba_jobs_window is not None:
@@ -1707,14 +1706,110 @@ class NewDoePage(QWidget):
             widget.setEnabled(not busy)
         self.run.setEnabled(not busy and self.matrix_current)
         self.rename.setEnabled(not busy and self.matrix_current)
-        self.stop.setEnabled(busy)
+        self.stop.setEnabled(self.latest_run in self.active_runs)
         if busy and self.sampling:
             self.export_csv.setEnabled(False)
+
+    def advance(self):
+        for run in tuple(self.active_runs):
+            run.advance()
+
+    def release_editor(self, run):
+        if self.blocking_run is run:
+            self.blocking_run = None
+            self.lock(False)
+
+    def run_finished(self, run, message):
+        self.active_runs.remove(run)
+        if not self.active_runs:
+            self.timer.stop()
+        self.release_editor(run)
+        if self.latest_run is run:
+            self.stop.setEnabled(False)
+            if self.sampling:
+                self.export_csv.setEnabled(True)
+        run.show_status(message)
+        if run.controller is not None and self.truba_jobs_window.notice_directory == run.directory:
+            self.truba_jobs_window.notice.setText(f"{run.directory.name} · {message}")
+
+    def detach_remote(self):
+        jobs = []
+        for run in tuple(self.active_runs):
+            job = run.detach_remote()
+            if job is not None:
+                jobs.append(job)
+        return jobs
+
+    def cancel(self):
+        if self.latest_run in self.active_runs:
+            self.latest_run.cancel()
+
+    def cancel_all_runs(self):
+        for run in reversed(self.active_runs.copy()):
+            run.cancel()
+
+    def open_results(self):
+        from new_doe_report import REPORT_NAME
+
+        report = self.directory / REPORT_NAME
+        target = report if report.is_file() else self.directory
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(target.resolve())))
+
+    def export_learning_results(self):
+        from file_dialog import QFileDialog
+
+        if not self.export_csv.isEnabled():
+            return
+        filename, _ = QFileDialog.getSaveFileName(
+            self, "Export CSV", str(self.directory / LEARNING_CSV_NAME), "CSV (*.csv)")
+        if not filename:
+            return
+        target = Path(filename if filename.lower().endswith(".csv") else filename + ".csv")
+        try:
+            run = self.latest_run
+            write_learning_csv(run.directory, target, states=run.states, details=run.details,
+                               grouped_output=run.grouped_output)
+        except (OSError, ValueError, TypeError) as error:
+            self.status.setText(f"{translate('CSV export failed')}: {error}")
+            return
+        self.status.setText(translate("CSV exported."))
+
+
+class DoeRun:
+    """Submission and result state for one saved matrix."""
+
+    def __init__(self, page, directory, controller, separate, batch_size):
+        self.page = page
+        self.directory = directory
+        self.controller = controller
+        self.grouped_remote = controller is not None and not separate
+        self.separate_remote = controller is not None and separate
+        self.batch_size = batch_size if self.separate_remote else 1
+        self.rows = page.rows.copy()
+        self.states = ["Queued"] * len(self.rows)
+        self.details = {}
+        self.job = self.grouped_output = None
+        self.submission_size = 1
+        self.submitted_rows = {}
+        self.pending_checks = deque()
+        self.remote_id = self.predecessor_job_id = None
+        self.stop_requested = False
+        self.index = self.failures = 0
+
+    def set_state(self, index, state, detail=""):
+        self.states[index] = state
+        self.details[index] = detail
+        if self.page.preview_run is self:
+            self.page.sheet.set_state(index, state, detail)
+
+    def show_status(self, message):
+        if self.page.preview_run is self:
+            self.page.status.setText(message)
 
     def record(self, state, *, index=None, **details):
         index = self.index if index is None else index
         case = self.directory / f"row_{index + 1:05d}"
-        self.sheet.set_state(index, state, str(details.get("error", details.get("results", ""))))
+        self.set_state(index, state, str(details.get("error", details.get("results", ""))))
         data = dict(experiment=index + 1, state=state, execution_target="truba" if self.controller else "local",
                     inputs=self.rows[index], **details)
         if self.remote_id and not self.separate_remote:
@@ -1724,7 +1819,7 @@ class NewDoePage(QWidget):
 
     def finish_remote(self, state, message):
         for index in range(len(self.rows)):
-            self.sheet.set_state(index, state, message)
+            self.set_state(index, state, message)
         self.finish(message)
 
     @staticmethod
@@ -1734,7 +1829,7 @@ class NewDoePage(QWidget):
     def update_current_truba_job(self, record):
         experiment = (self.experiment_range(0, len(self.rows)) if self.grouped_remote
                       else self.experiment_range(self.index, self.submission_size))
-        self.truba_jobs_window.update_job(experiment, record)
+        self.page.truba_jobs_window.update_job(self.directory, experiment, record)
 
     def show_remote_progress(self):
         record = self.job.remote_status() or {}
@@ -1744,23 +1839,24 @@ class NewDoePage(QWidget):
         self.update_current_truba_job(record)
         if not self.grouped_remote:
             experiments = self.experiment_range(self.index, self.submission_size)
-            self.status.setText(f"TRUBA #{self.remote_id} · DoE {experiments}/{len(self.rows)} · {record['state']}")
+            self.show_status(f"TRUBA #{self.remote_id} · DoE {experiments}/{len(self.rows)} · {record['state']}")
             return
+        self.page.release_editor(self)
         number = record.get("experiment_index")
         if type(number) is int and 1 <= number <= len(self.rows):
             last = record.get("experiment_end", number)
             if self.index <= number - 1:
                 for previous in range(self.index, number - 1):
-                    self.sheet.set_state(previous, "Awaiting results")
+                    self.set_state(previous, "Awaiting results")
                 self.index = number - 1
                 for active in range(self.index, last):
-                    if self.sheet.states[active] != "Running":
-                        self.sheet.set_state(active, "Running")
+                    if self.states[active] != "Running":
+                        self.set_state(active, "Running")
             stage = record['state'].partition(' · Running experiment')[0]
             experiments = self.experiment_range(number - 1, last - number + 1)
-            self.status.setText(f"TRUBA #{self.remote_id} · DoE {experiments}/{len(self.rows)} · {stage}")
+            self.show_status(f"TRUBA #{self.remote_id} · DoE {experiments}/{len(self.rows)} · {stage}")
         else:
-            self.status.setText(f"TRUBA #{self.remote_id} · {record['state']}")
+            self.show_status(f"TRUBA #{self.remote_id} · {record['state']}")
 
     def advance_remote(self):
         done = self.job.done()
@@ -1783,7 +1879,7 @@ class NewDoePage(QWidget):
                 detail = record.get("error") or str(case)
             except (OSError, KeyError, ValueError) as error:
                 state, detail = "Failed", str(error)
-            self.sheet.set_state(index, state, detail)
+            self.set_state(index, state, detail)
             self.failures += state == "Failed"
         self.finish(f"{len(self.rows)} experiments finished · {self.failures} failed.", grouped_output=output)
 
@@ -1795,7 +1891,7 @@ class NewDoePage(QWidget):
         from truba_remote import doe_row_result
 
         index, size = self.submitted_rows[request_id]
-        self.truba_jobs_window.update_job(self.experiment_range(index, size), record)
+        self.page.truba_jobs_window.update_job(self.directory, self.experiment_range(index, size), record)
         state = record.get("state", "")
         job_id = record.get("job_id")
         details = {"slurm_job_id": job_id} if job_id else {}
@@ -1817,9 +1913,9 @@ class NewDoePage(QWidget):
             label = "Running" if state.startswith("RUNNING") else "Queued"
             detail = f"TRUBA #{job_id or '…'} · {state}"
             for row in range(index, index + size):
-                if self.sheet.details.get(row) != detail:
+                if self.details.get(row) != detail:
                     self.record(label, index=row, **details)
-                    self.sheet.set_state(row, label, detail)
+                    self.set_state(row, label, detail)
             return
         del self.submitted_rows[request_id]
 
@@ -1900,12 +1996,13 @@ class NewDoePage(QWidget):
                         self.record("Completed", results=path)
                 self.index += self.submission_size
             if self.index == len(self.rows):
-                skipped = self.sheet.states.count("Skipped")
+                skipped = self.states.count("Skipped")
                 suffix = f" · {skipped} " + translate("not submitted") if skipped else ""
                 if self.submitted_rows:
+                    self.page.release_editor(self)
                     job_count = (len(self.rows) + self.batch_size - 1) // self.batch_size
-                    self.status.setText(f"TRUBA · {len(self.submitted_rows)} / {job_count} "
-                                        + translate("jobs pending or running") + suffix)
+                    self.show_status(f"TRUBA · {len(self.submitted_rows)} / {job_count} "
+                                     + translate("jobs pending or running") + suffix)
                     return
                 self.finish(f"{self.index - skipped} experiments finished · {self.failures} failed." + suffix)
                 return
@@ -1918,9 +2015,9 @@ class NewDoePage(QWidget):
                 self.record("Submitting" if self.separate_remote else "Running", index=index)
             if self.separate_remote:
                 experiments = self.experiment_range(self.index, self.submission_size)
-                self.status.setText(f"TRUBA · {translate('Submitting')} · DoE {experiments}/{len(self.rows)}")
+                self.show_status(f"TRUBA · {translate('Submitting')} · DoE {experiments}/{len(self.rows)}")
             else:
-                self.status.setText(f"Running experiment {self.index + 1} / {len(self.rows)}")
+                self.show_status(f"Running experiment {self.index + 1} / {len(self.rows)}")
             try:
                 row = (matrix_request(self.rows[self.index:end])
                        if self.submission_size > 1 else self.rows[self.index])
@@ -1940,27 +2037,21 @@ class NewDoePage(QWidget):
             self.finish(f"Cannot save experiment progress: {error} · {self.directory}")
 
     def finish(self, message, *, grouped_output=None):
-        self.timer.stop()
-        self.lock(False)
         try:
-            write_doe_report(self.directory, states=self.sheet.states, details=self.sheet.details,
+            write_doe_report(self.directory, states=self.states, details=self.details,
                              grouped_output=grouped_output)
         except (OSError, ValueError, TypeError, ImportError) as error:
             message += f" · {translate('Excel report could not be saved')}: {error}"
         try:
-            write_learning_csv(self.directory, states=self.sheet.states, details=self.sheet.details,
+            write_learning_csv(self.directory, states=self.states, details=self.details,
                                grouped_output=grouped_output, only_finished=True)
         except (OSError, ValueError, TypeError) as error:
             message += f" · {translate('CSV export failed')}: {error}"
-        if self.sampling:
-            self.learning_results_output = grouped_output
-            self.export_csv.setEnabled(True)
-        self.status.setText(message)
-        if self.controller is not None and self.truba_jobs_window is not None:
-            self.truba_jobs_window.notice.setText(message)
+        self.grouped_output = grouped_output
+        self.page.run_finished(self, message)
 
     def detach_remote(self):
-        if self.separate_remote and self.timer.isActive():
+        if self.separate_remote:
             # Slurm and the durable background monitor now own every accepted job.
             first_unsent = self.index + (self.submission_size if self.job is not None else 0)
             message = translate("Remote experiment detached.")
@@ -1979,14 +2070,12 @@ class NewDoePage(QWidget):
         return job
 
     def cancel(self):
-        if not self.timer.isActive():
-            return
         self.stop_requested = self.separate_remote
         if self.job is not None:
             try:
                 self.job.force_stop()
             except Exception as error:
-                self.status.setText(str(error))
+                self.show_status(str(error))
                 return
             self.job = None
             if self.controller is not None:
@@ -2009,8 +2098,8 @@ class NewDoePage(QWidget):
         if self.separate_remote:
             from truba_jobs import cancel_remote
             for i in range(self.index, len(self.rows)):
-                if self.sheet.states[i] == "Queued":
-                    self.sheet.set_state(i, "Skipped")
+                if self.states[i] == "Queued":
+                    self.set_state(i, "Skipped")
             self.index = len(self.rows)
             errors = []
             submitted = list(self.submitted_rows.values())
@@ -2027,37 +2116,12 @@ class NewDoePage(QWidget):
                     if self.batch_size > 1:
                         break
             if errors:
-                self.status.setText(errors[0])
+                self.show_status(errors[0])
                 return
         for i in range(self.index, len(self.rows)):
-            if self.sheet.states[i] == "Queued":
-                self.sheet.set_state(i, "Skipped")
+            if self.states[i] == "Queued":
+                self.set_state(i, "Skipped")
         self.finish("Stopped. Finished results are saved.")
-
-    def open_results(self):
-        from new_doe_report import REPORT_NAME
-
-        report = self.directory / REPORT_NAME
-        target = report if report.is_file() else self.directory
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(target.resolve())))
-
-    def export_learning_results(self):
-        from file_dialog import QFileDialog
-
-        if not self.export_csv.isEnabled():
-            return
-        filename, _ = QFileDialog.getSaveFileName(
-            self, "Export CSV", str(self.directory / LEARNING_CSV_NAME), "CSV (*.csv)")
-        if not filename:
-            return
-        target = Path(filename if filename.lower().endswith(".csv") else filename + ".csv")
-        try:
-            write_learning_csv(self.directory, target, states=self.sheet.states, details=self.sheet.details,
-                               grouped_output=self.learning_results_output)
-        except (OSError, ValueError, TypeError) as error:
-            self.status.setText(f"{translate('CSV export failed')}: {error}")
-            return
-        self.status.setText(translate("CSV exported."))
 
 
 class DoEStudioWindow(ExperimentWindow):

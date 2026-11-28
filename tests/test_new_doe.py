@@ -1300,6 +1300,8 @@ class NewDoeTests(unittest.TestCase):
             page.advance()
             self.assertEqual(len(records), 2)
             self.assertTrue(page.timer.isActive())
+            self.assertTrue(page.run.isEnabled())
+            self.assertTrue(page.apply_button.isEnabled())
             self.assertFalse(jobs.isVisible())
             self.assertEqual(jobs.table.rowCount(), 2)
             self.assertEqual([jobs.table.item(row, 1).text() for row in range(2)], ["71", "72"])
@@ -1324,6 +1326,64 @@ class NewDoeTests(unittest.TestCase):
                 saved = json.loads((Path(record["local_directory"]).parent / "experiment.json").read_text())
                 self.assertEqual(saved["slurm_job_id"], record["job_id"])
                 self.assertEqual(saved["state"], "Completed")
+
+    def test_second_truba_matrix_can_start_while_first_is_running(self):
+        from new_doe_report import REPORT_NAME
+
+        page = self.page()
+        grid = next(f for f in page.factors if f.path == ("grid",))
+        grid.variable.setChecked(True)
+        grid.mode.setCurrentIndex(grid.mode.findData("list"))
+        grid.selection.setText("16, 24")
+        page.create()
+        first, second = Mock(), Mock()
+        for job in (first, second):
+            job.done.return_value = False
+            job.remote_status.return_value = {}
+
+        with patch.object(self.controller, "auth", return_value=object()), \
+                patch("new_doe_page.launch", side_effect=[first, second]):
+            page.start(remote=True, separate=False)
+            first_directory = page.directory
+            self.assertFalse(page.run.isEnabled())
+            first.remote_status.return_value = dict(job_id="71", state="RUNNING", experiment_index=1)
+            page.advance()
+            self.assertTrue(page.run.isEnabled())
+            self.assertTrue(page.apply_button.isEnabled())
+
+            grid.selection.setText("32, 40")
+            page.create()
+            page.start(remote=True, separate=False)
+            second_directory = page.directory
+            self.assertNotEqual(first_directory, second_directory)
+            self.assertFalse(page.run.isEnabled())
+            second.remote_status.return_value = dict(job_id="72", state="RUNNING", experiment_index=2)
+            page.advance()
+
+            output = first_directory / "truba" / "output"
+            for i in (1, 2):
+                folder = output / f"row_{i:05d}"
+                folder.mkdir(parents=True)
+                (folder / "experiment.json").write_text(json.dumps(dict(state="Completed")))
+            first.done.return_value = True
+            first.result.return_value = str(output)
+            first.remote_status.return_value.update(state="downloaded", local_directory=str(output.parent))
+            page.advance()
+
+            self.assertTrue((first_directory / REPORT_NAME).is_file())
+            self.assertFalse((second_directory / REPORT_NAME).exists())
+            self.assertEqual(page.sheet.states, ["Awaiting results", "Running"])
+            self.assertIn("#72", page.status.text())
+            self.assertTrue(page.timer.isActive())
+            table = page.truba_jobs_window.table
+            self.assertEqual(table.rowCount(), 2)
+            self.assertEqual([table.item(row, 1).text() for row in range(2)], ["71", "72"])
+            self.assertEqual([table.item(row, 3).text() for row in range(2)],
+                             [first_directory.name, second_directory.name])
+            page.cancel()
+            first.force_stop.assert_not_called()
+            second.force_stop.assert_called_once()
+            self.assertFalse(page.timer.isActive())
 
     def test_truba_chains_pairs_by_default_and_includes_the_final_single_experiment(self):
         page = self.page()
@@ -1389,7 +1449,7 @@ class NewDoeTests(unittest.TestCase):
             clock.return_value = 3
             page.advance()
             self.assertEqual(page.sheet.states, ["Failed"] + ["Completed"] * 4)
-            self.assertEqual(page.failures, 1)
+            self.assertEqual(page.latest_run.failures, 1)
             self.assertFalse(page.timer.isActive())
             for i, job_id in enumerate(("71", "71", "73", "73", "75"), 1):
                 record = json.loads((page.directory / f"row_{i:05d}" / "experiment.json").read_text(encoding="utf-8"))

@@ -4411,9 +4411,7 @@ class RustMechDialog(QDialog):
         if self.analysis_queue_widget is not None:
             jobs.extend(self.analysis_queue_widget.detach_remote_queue())
         for planner in (self.doe_page, self.lhs_page):
-            job = planner.detach_remote()
-            if job is not None:
-                jobs.append(job)
+            jobs.extend(planner.detach_remote())
         training = self.doe_window.training.detach_remote()
         if training is not None:
             jobs.append(training)
@@ -4497,7 +4495,7 @@ class RustMechDialog(QDialog):
             self._kratos_result_dialog.close()
         if hasattr(self, "doe_window"):
             for planner in (self.doe_page, self.lhs_page):
-                planner.cancel()
+                planner.cancel_all_runs()
             self.doe_window.training.stop_training()
             self.doe_window.close()
         if self.analysis_queue_widget is not None:
