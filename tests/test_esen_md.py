@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import pytest
 from PySide6.QtCore import QLocale, QObject, QPoint, QSettings, Qt, QTimer, Signal
-from PySide6.QtGui import QContextMenuEvent
+from PySide6.QtGui import QContextMenuEvent, QTransform
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QCheckBox, QDialog, QLabel, QPushButton, QScrollArea, QSplitter, QWidget
 
@@ -609,16 +609,25 @@ def test_meam_source_columns_collapse_independently_and_restore(tmp_path):
             width = postech.width()
             assert postech.toggle.parentWidget() is postech.header
             assert postech.toggle.geometry().right() < postech.heading.x()
+            open_source = first.md_source_groups["postech"][2]
+            assert open_source.parentWidget() is postech.header
+            assert postech.heading.geometry().right() < open_source.x()
             assert isinstance(postech.toggle, QPushButton) and postech.toggle.menu() is None
             assert not postech.toggle.text()
             icon_size = postech.toggle.iconSize()
             expanded_arrow = postech.toggle.icon().pixmap(icon_size).toImage()
+            for button in (postech.toggle, open_source):
+                button.setEnabled(True)
+                QTest.mouseMove(postech.heading)
+                normal = button.grab().toImage()
+                QTest.mouseMove(button)
+                assert button.grab().toImage() == normal
             QTest.mouseClick(postech.toggle, Qt.MouseButton.LeftButton)
             app.processEvents()
             assert postech.width() < width
             assert postech.property("esenCard") == "sourceCollapsed"
             collapsed_arrow = postech.toggle.icon().pixmap(icon_size).toImage()
-            assert collapsed_arrow == expanded_arrow.flipped(Qt.Orientation.Horizontal)
+            assert collapsed_arrow == expanded_arrow.transformed(QTransform().rotate(90))
             assert postech.header.isVisible() and not postech.heading.isVisible()
             assert postech.vertical_title.isVisible() and postech.vertical_title.text() == "POSTECH"
             assert all(not control.isVisible() for control in first.md_source_groups["postech"])

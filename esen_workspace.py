@@ -45,11 +45,6 @@ QFrame[esenCard="paper"] { background: #FFFFFF; border: 1px solid #D5DBE2; borde
 #esenSection { color: #0F172A; font-size: 13px; padding: 0 5px; }
 #esenSourceTitle { color: #0F172A; font-size: 13px; }
 QFrame#esenSourceHeader[collapsed="true"] { background: transparent; border-color: transparent; }
-QPushButton#esenSourceToggle { background: transparent; border: 1px solid transparent; border-radius: 3px;
-                               min-height: 0; }
-QPushButton#esenSourceToggle:hover { background: #D2E1F2; }
-QPushButton#esenSourceToggle:pressed { background: #BBD3ED; }
-QPushButton#esenSourceToggle:focus { border-color: #2563EB; }
 QFrame[esenCard="sourceCollapsed"] { background: #DCEBFA; border: 1px solid #B9CFE8; border-radius: 7px; }
 #esenWorkspace QPlainTextEdit, #esenWorkspace QListWidget {
     background: #FFFFFF; border: 1px solid #DCE3EC; border-radius: 3px;
@@ -57,7 +52,6 @@ QFrame[esenCard="sourceCollapsed"] { background: #DCEBFA; border: 1px solid #B9C
 #esenWorkspace QPlainTextEdit { font-family: Consolas; font-size: 12px; }
 #esenFieldLabel { color: #475569; font-size: 11px; }
 #esenWorkspace QPushButton { padding: 0 7px; }
-#esenWorkspace QPushButton#esenSourceToggle { padding: 0; }
 #mdCompositionDivider { background: #D5DBE2; border: none; }
 #mdPeriodicTable QToolButton { padding: 0; min-height: -1px; max-height: -1px; }
 #mdPeriodicTable QToolButton[elementFamily]::menu-indicator { image: none; width: 0; height: 0; }
@@ -139,34 +133,62 @@ def code_view(name):
     return edit
 
 
+def source_header_icon(path, size):
+    icon = QIcon()
+    for mode, color in ((QIcon.Mode.Normal, "#315B87"), (QIcon.Mode.Selected, "#2563EB")):
+        pixmap = QPixmap(size * 2, size * 2)
+        pixmap.setDevicePixelRatio(2)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        with QPainter(pixmap) as painter:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(QPen(QColor(color), 1.3, Qt.PenStyle.SolidLine,
+                                Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+            painter.drawPath(path)
+        icon.addPixmap(pixmap, mode)
+    return icon
+
+
 def open_source_icon():
-    icon = QPixmap(32, 32)
-    icon.fill(Qt.GlobalColor.transparent)
-    with QPainter(icon) as painter:
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.scale(2, 2)
-        painter.setPen(QPen(QColor("#315B87"), 1.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-        for line in ((2, 5, 7, 5), (2, 5, 2, 14), (2, 14, 11, 14), (11, 14, 11, 9),
-                     (7, 9, 14, 2), (14, 2, 9, 2), (14, 2, 14, 7)):
-            painter.drawLine(*line)
-    return QIcon(icon)
+    path = QPainterPath()
+    path.moveTo(6, 4)
+    path.lineTo(2, 4)
+    path.lineTo(2, 12)
+    path.lineTo(10, 12)
+    path.lineTo(10, 8)
+    path.moveTo(6, 8)
+    path.lineTo(12, 2)
+    path.lineTo(8, 2)
+    path.moveTo(12, 2)
+    path.lineTo(12, 6)
+    return source_header_icon(path, 14)
 
 
-def source_toggle_icon(points_right):
-    icon = QPixmap(16, 16)
-    icon.setDevicePixelRatio(2)
-    icon.fill(Qt.GlobalColor.transparent)
-    tail, tip = (2.5, 5.5) if points_right else (5.5, 2.5)
+def source_toggle_icon(points_down):
     chevron = QPainterPath()
-    chevron.moveTo(tail, 1)
-    chevron.lineTo(tip, 4)
-    chevron.lineTo(tail, 7)
-    with QPainter(icon) as painter:
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QPen(QColor("#315B87"), 1.25, Qt.PenStyle.SolidLine,
-                            Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-        painter.drawPath(chevron)
-    return QIcon(icon)
+    points = ((1, 2.5), (4, 5.5), (7, 2.5)) if points_down else ((2.5, 1), (5.5, 4), (2.5, 7))
+    chevron.moveTo(*points[0])
+    chevron.lineTo(*points[1])
+    chevron.lineTo(*points[2])
+    return source_header_icon(chevron, 8)
+
+
+class SourceHeaderAction(QPushButton):
+    def __init__(self, icon_size):
+        super().__init__()
+        self.setAutoDefault(False)
+        self.setIconSize(QSize(icon_size, icon_size))
+        self.setFixedSize(21, CONTROL_HEIGHT - 4)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def paintEvent(self, event):
+        target = QRect(0, 0, self.iconSize().width(), self.iconSize().height())
+        target.moveCenter(self.rect().center())
+        mode = QIcon.Mode.Selected if self.hasFocus() else QIcon.Mode.Normal
+        if not self.isEnabled():
+            mode = QIcon.Mode.Disabled
+        with QPainter(self) as painter:
+            self.icon().paint(painter, target, Qt.AlignmentFlag.AlignCenter, mode)
 
 
 class VerticalSourceLabel(QLabel):
@@ -184,7 +206,7 @@ class VerticalSourceLabel(QLabel):
 
 
 class MeamSourceCard(QFrame):
-    def __init__(self, title, expanded_actions, status_row, entries):
+    def __init__(self, title, open_source, status_row, entries):
         super().__init__()
         self.title = title
         self.header = QFrame()
@@ -193,25 +215,17 @@ class MeamSourceCard(QFrame):
         self.heading = QLabel(title)
         self.heading.setObjectName("esenSourceTitle")
         self.vertical_title = VerticalSourceLabel(title)
-        self.toggle = command("", role="esenSourceToggle")
-        self.toggle.setIconSize(QSize(8, 8))
-        self.toggle.setFixedSize(21, CONTROL_HEIGHT - 4)
-        self.toggle.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.toggle.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.toggle = SourceHeaderAction(8)
         heading_row = QHBoxLayout(self.header)
-        heading_row.setContentsMargins(1, 1, 4, 1)
+        heading_row.setContentsMargins(1, 1, 1, 1)
         heading_row.setSpacing(0)
         heading_row.addWidget(self.toggle)
         heading_row.addWidget(self.heading, 1)
-        row = QHBoxLayout()
-        row.setSpacing(3)
-        row.addWidget(self.header, 1)
-        for action in expanded_actions:
-            row.addWidget(action)
+        heading_row.addWidget(open_source)
 
         layout = QVBoxLayout(self)
         layout.setSpacing(5)
-        layout.addLayout(row)
+        layout.addWidget(self.header)
         details = QWidget()
         body = QVBoxLayout(details)
         body.setContentsMargins(0, 0, 0, 0)
@@ -220,7 +234,7 @@ class MeamSourceCard(QFrame):
         body.addWidget(entries, 1)
         layout.addWidget(details, 1)
         layout.addWidget(self.vertical_title, 1)
-        self.expanded_widgets = (self.heading, details, *expanded_actions)
+        self.expanded_widgets = (self.heading, open_source, details)
         self.collapsed = False
 
     def set_collapsed(self, collapsed):
@@ -231,7 +245,6 @@ class MeamSourceCard(QFrame):
         self.header.setProperty("collapsed", collapsed)
         self.header.style().unpolish(self.header)
         self.header.style().polish(self.header)
-        self.header.layout().setContentsMargins(1, 1, 1 if collapsed else 4, 1)
         for widget in self.expanded_widgets:
             widget.setVisible(not collapsed)
         self.vertical_title.setVisible(collapsed)
@@ -242,7 +255,7 @@ class MeamSourceCard(QFrame):
         else:
             self.setMinimumWidth(0)
             self.setMaximumWidth(16777215)
-        self.toggle.setIcon(source_toggle_icon(points_right=collapsed))
+        self.toggle.setIcon(source_toggle_icon(points_down=collapsed))
         self.localize_toggle()
         self.updateGeometry()
 
@@ -699,8 +712,10 @@ class EsenWorkspace(QDialog):
             entries.setWordWrap(True)
             entries.itemClicked.connect(self._select_md_source)
             entries.itemActivated.connect(self._select_md_source)
-            open_source = self._source_action(
-                link_icon, lambda _checked=False, source=entries: self._open_md_source(source.currentItem())
+            open_source = SourceHeaderAction(14)
+            open_source.setIcon(link_icon)
+            open_source.clicked.connect(
+                lambda _checked=False, source=entries: self._open_md_source(source.currentItem())
             )
             status = QLabel()
             status.setWordWrap(True)
@@ -712,7 +727,7 @@ class EsenWorkspace(QDialog):
                 status_row.addWidget(self.md_retry_sources)
             elif provider == "openkim":
                 status_row.addWidget(self.md_retry_openkim)
-            card = MeamSourceCard(title, (open_source,), status_row, entries)
+            card = MeamSourceCard(title, open_source, status_row, entries)
             card.set_collapsed(False)
             card.toggle.clicked.connect(lambda _checked=False, key=provider: self._toggle_md_source(key, sources))
             entries.currentItemChanged.connect(
