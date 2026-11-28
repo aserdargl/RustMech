@@ -245,7 +245,7 @@ class MeshConvergenceWidget(QWidget):
         controls.addWidget(self.run_on_truba)
         self.run_on_truba.setVisible(self.remote_controller is not None)
         controls.addStretch(1)
-        self.export_button = self._button(controls, "Export CSV", self.export)
+        self.export_button = self._button(controls, "Export Excel", self.export)
         self.apply_button = self._button(controls, "Use this mesh", self.apply_mesh)
         self.stop_button = self._button(controls, "Stop", self.request_stop)
         self.force_stop_button = self._button(controls, "Forced Stop", self.force_stop)
@@ -1919,6 +1919,13 @@ class MeshConvergenceWidget(QWidget):
         self._set_running(False)
         if self.study_plan:
             self._refresh_saved_studies()
+        if not self.run_on_truba.isChecked():
+            folder = next((Path(row.folder) for row in self.rows if row.folder and Path(row.folder).is_dir()), None)
+            if folder is not None:
+                try:
+                    self._write_excel(folder / "Ag_Yakinsama.xlsx", message)
+                except (OSError, ValueError, ImportError) as error:
+                    message += f" · Excel: {error}"
         self._set_status(message)
 
     def apply_mesh(self):
@@ -1927,31 +1934,49 @@ class MeshConvergenceWidget(QWidget):
             dialog.selected_settings = self.recommended.settings
             dialog.accept()
 
+    def _export_rows(self):
+        settings = self.rows[0].settings
+        difference = "Displacement difference (%)" if settings.loading_mode == "force" else "Force difference (%)"
+        yield ("Level", "Kind", "Global (mm)", "Local (mm)", "Elements", "Mesh (s)",
+               "Solve (s)", *(label for label, _ in response_metrics(settings)), "Reference level", difference,
+               "Modulus difference (%)", "SEA difference (%)", "Final strain (%)", "Status", "Run folder",
+               "Final force (N)", *ANALYSIS_FIELDS, *REMOTE_RESULT_HEADERS, "TRUBA job folder", "Requested CPUs")
+        for index, level in enumerate(self.rows):
+            record = self.remote_records.get(index, {})
+            yield (index + 1, level.kind, level.settings.mesh_resolution,
+                   level.settings.local_mesh_size if level.settings.mesh_type in TETRAHEDRAL_MESH_TYPES else "",
+                   level.elements, level.mesh_seconds, level.solve_seconds, *level.metrics,
+                   level.reference + 1 if level.reference is not None else "",
+                   *(level.differences or [None] * 3), level.final_strain, level.status, level.folder,
+                   level.final_force, *(getattr(level.settings, name) for name in ANALYSIS_FIELDS),
+                   *self._remote_values(record), record.get("remote_directory", ""),
+                   record.get("context", {}).get("cores", ""))
+
+    def _write_excel(self, filename, message):
+        from xlsxwriter.exceptions import XlsxWriterException
+        from mechanical_result_report import ResultSheet, write_result_workbook
+
+        headers, *rows = self._export_rows()
+        summary = ResultSheet("Summary", "Özet", ("Parameter", "Value"),
+                              (("Analysis", "Mesh convergence"), ("Status", message), ("Levels", len(rows))))
+        levels = ResultSheet("Levels", "Seviyeler", headers, tuple(rows))
+        try:
+            write_result_workbook(filename, (summary, levels))
+        except XlsxWriterException as error:
+            raise OSError(str(error)) from error
+
     def export(self):
         filename, _ = QFileDialog.getSaveFileName(
-            self, "Export mesh convergence", "mesh_convergence.csv", "CSV (*.csv)")
-        if not filename:
+            self, "Export mesh convergence", "Ag_Yakinsama.xlsx", "Excel (*.xlsx);;CSV (*.csv)")
+        if not filename or not self.rows:
             return
         try:
-            with Path(filename).open("w", newline="", encoding="utf-8-sig") as stream:
-                writer = csv.writer(stream)
-                writer.writerow(("Level", "Kind", "Global (mm)", "Local (mm)", "Elements", "Mesh (s)",
-                                 "Solve (s)", *(v[0] for v in response_metrics(self.rows[0].settings)), "Reference level",
-                                 "Displacement difference (%)" if self.rows[0].settings.loading_mode == "force" else "Force difference (%)",
-                                 "Modulus difference (%)", "SEA difference (%)",
-                                 "Final strain (%)", "Status", "Run folder", "Final force (N)", *ANALYSIS_FIELDS,
-                                 *REMOTE_RESULT_HEADERS, "TRUBA job folder", "Requested CPUs"))
-                for i, v in enumerate(self.rows):
-                    record = self.remote_records.get(i, {})
-                    writer.writerow((i + 1, v.kind, v.settings.mesh_resolution,
-                                     v.settings.local_mesh_size if v.settings.mesh_type in TETRAHEDRAL_MESH_TYPES else "",
-                                     v.elements, v.mesh_seconds, v.solve_seconds, *v.metrics,
-                                     v.reference + 1 if v.reference is not None else "",
-                                     *(v.differences or [None] * 3), v.final_strain, v.status, v.folder,
-                                     v.final_force, *(getattr(v.settings, name) for name in ANALYSIS_FIELDS),
-                                     *self._remote_values(record), record.get("remote_directory", ""),
-                                     record.get("context", {}).get("cores", "")))
-        except OSError as exc:
+            if Path(filename).suffix.lower() == ".csv":
+                with Path(filename).open("w", newline="", encoding="utf-8-sig") as stream:
+                    csv.writer(stream).writerows(self._export_rows())
+            else:
+                self._write_excel(Path(filename).with_suffix(".xlsx"), self.status.text())
+        except (OSError, ValueError, ImportError) as exc:
             QMessageBox.warning(self, "Export failed", str(exc))
 
     def dispose(self):

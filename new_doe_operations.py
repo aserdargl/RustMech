@@ -266,8 +266,8 @@ def run_local(request, directory):
         return run_batch_experiment(settings, generate_volume_mesh(settings),
                                     output_directory=directory)["run_folder"]
     if op == "peridynamic_solve":
-        from peridynamic_analysis import CompressionOptions, run_compression
-        return run_compression(settings, CompressionOptions(**request["options"]), directory)
+        from peridynamic_analysis import CompressionOptions, run_local_compression
+        return run_local_compression(settings, CompressionOptions(**request["options"]), directory)["run_folder"]
     if op == "mpm_solve":
         from mpm_analysis import MPMSettings, run_local_mpm
         return run_local_mpm(settings, MPMSettings(**request["mpm"]), directory)

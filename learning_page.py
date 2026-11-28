@@ -255,4 +255,7 @@ class LearningPage(QWidget):
 
     def open_results(self):
         if self.directory is not None and self.directory.is_dir():
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.directory.resolve())))
+            from analysis_result_report import publish_analysis_workbook
+
+            target = publish_analysis_workbook(self.directory, "Deep Learning")
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str((target or self.directory).resolve())))

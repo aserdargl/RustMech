@@ -481,7 +481,11 @@ def execute_flow_case(specimen,flow,directory):
             if path.exists(): details += "\n"+filename+"\n"+path.read_text(errors="replace")[-3500:]
         raise RuntimeError("OpenFOAM failed; inspect the case logs. "+result.stderr.decode(errors="replace")[-1000:]+details)
     report_analysis_step("Processing flow results…")
-    return summarize_flow_case(directory)
+    report = summarize_flow_case(directory)
+    from analysis_result_report import publish_analysis_workbook
+
+    publish_analysis_workbook(directory, "Flow (CFD)")
+    return report
 
 
 def _last_monitor(directory,name):

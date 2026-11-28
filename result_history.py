@@ -8,10 +8,11 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QAbstractItemView, QDialog, QHeaderView, QHBoxLayout, QLabel, QPushButton,
+    QAbstractItemView, QDialog, QHeaderView, QHBoxLayout, QLabel, QMessageBox, QPushButton,
     QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
+from analysis_result_report import REPORTS, read_analysis_report
 from mechanical_result_report import COMPLETED_STATUSES, read_mechanical_report
 from mechanical_result_tabs import ResultCarbonPlot, ResultDataSheet
 from studio_style import CONTROL_HEIGHT
@@ -53,9 +54,10 @@ def _result(path, marker, kind, *, name=None, solver=""):
 
 def _analysis_result(folder, *, name=None):
     for filename, kind in (
-        ("flow_summary.json", "Flow (CFD)"),
         ("thermal_summary.json", "Thermal (CHT)"),
+        ("flow_summary.json", "Flow (CFD)"),
         ("mpm_summary.json", "MPM"),
+        ("training_report.json", "Deep Learning"),
     ):
         marker = folder / filename
         if marker.is_file():
@@ -67,10 +69,13 @@ def _analysis_result(folder, *, name=None):
         return _result(folder, marker, "Mechanic", name=name, solver=report.get("solver", ""))
 
     marker = folder / "status.json"
-    state = _read_report(marker).get("state")
-    if state in ("complete", "incomplete") and _entries(folder / "frames", "step_*.vtp"):
+    status = _read_report(marker)
+    state = status.get("state")
+    if state in ("complete", "incomplete") and (
+        (folder / "layer_damage.csv").is_file() or _entries(folder / "frames", "step_*.vtp")
+    ):
         return _result(folder, marker, "Peridynamics", name=name)
-    if state == "complete" and (folder / "stiffness_mpa.csv").is_file():
+    if state == "complete" and ((folder / "stiffness_mpa.csv").is_file() or status.get("stiffness_mpa")):
         return _result(folder, marker, "DAMASK FFT", name=name)
     return None
 
@@ -84,6 +89,7 @@ def _remote_result(folder, *, name=None):
         return _result(output, marker, "Mesh convergence", name=name or folder.name)
     if operation not in (
         "mechanical", "fft_solve", "peridynamic_solve", "mpm_solve", "flow_solve", "thermal_solve", "doe_solve",
+        "learning_train",
     ):
         return None
 
@@ -111,7 +117,10 @@ def _doe_results(folder):
             if not target.is_relative_to(folder) or not target.is_dir():
                 target = row
             name = f"{folder.name} / {row.name}"
-            yield _analysis_result(target, name=name) or _result(target, marker, "DoE", name=name)
+            result = next((result for candidate in (target, target / "fft", target / "peridynamics",
+                                                     *_entries(target / "HumanResults"))
+                           if (result := _analysis_result(candidate, name=name)) is not None), None)
+            yield result or _remote_result(row / "truba", name=name) or _result(target, marker, "DoE", name=name)
 
 
 def discover_results(root, doe_root, *, esen_root=None, remote_folders=(), analysis_folders=()):
@@ -142,7 +151,14 @@ def discover_results(root, doe_root, *, esen_root=None, remote_folders=(), analy
         if path.is_file() and path.suffix.lower() == ".csv":
             candidates.append(_result(path, path, "DoE"))
         elif (path / "matrix.csv").is_file():
+            from new_doe_report import REPORT_NAME
+
+            report = path / REPORT_NAME
+            if report.is_file():
+                candidates.append(_result(report, report, "DoE", name=path.name))
             candidates.extend(_doe_results(path))
+        elif (result := _analysis_result(path)) is not None:
+            candidates.append(result)
     if esen_root is not None:
         from esen_jobs import result_directory
 
@@ -197,7 +213,7 @@ class ResultHistoryDialog(QDialog):
         self.tabs.addTab(self.carbonplot, "CarbonPlot")
         self.tabs.setTabEnabled(1, False)
         self.tabs.setTabEnabled(2, False)
-        self.tabs.currentChanged.connect(self._load_mechanical_tabs)
+        self.tabs.currentChanged.connect(self._load_result_tabs)
         self._loaded_result = None
         self.run_label = QLabel()
         self.run_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -254,12 +270,19 @@ class ResultHistoryDialog(QDialog):
             if self._result_at_row(row).kind == "Mechanic":
                 self.table.selectRow(row)
                 break
+        else:
+            if self.table.rowCount():
+                self.table.selectRow(0)
 
     def _update_open_button(self):
         result = self._selected_result()
         self.open_button.setEnabled(result is not None)
-        for tab in (1, 2):
-            self.tabs.setTabEnabled(tab, result is not None and result.kind == "Mechanic")
+        mechanical = result is not None and result.kind == "Mechanic"
+        has_report = result is not None and result.kind in REPORTS and (
+            result.kind == "ESEN" or (result.path / REPORTS[result.kind][0]).is_file()
+        )
+        self.tabs.setTabEnabled(1, mechanical or has_report)
+        self.tabs.setTabEnabled(2, mechanical)
 
     def _selected_result(self):
         rows = self.table.selectionModel().selectedRows()
@@ -271,7 +294,7 @@ class ResultHistoryDialog(QDialog):
             return self.results[item.data(Qt.ItemDataRole.UserRole)]
         return None
 
-    def _load_mechanical_tabs(self, index):
+    def _load_result_tabs(self, index):
         self.run_label.setVisible(index != 0)
         if index == 0:
             return
@@ -279,12 +302,15 @@ class ResultHistoryDialog(QDialog):
         if result is None or result == self._loaded_result:
             return
         try:
-            sheets, curves = read_mechanical_report(result.path)
-        except (OSError, ValueError, csv.Error) as error:
+            if result.kind == "Mechanic":
+                sheets, curves = read_mechanical_report(result.path)
+            else:
+                sheets, curves = read_analysis_report(result.path, result.kind), ()
+        except (OSError, ValueError, TypeError, KeyError, csv.Error) as error:
             self.tabs.setCurrentIndex(0)
             QMessageBox.warning(self, translate("Results"), str(error))
             return
-        self.datasheet.load(result.path, sheets)
+        self.datasheet.load(result.path, sheets, kind=result.kind)
         self.carbonplot.load(curves)
         self.run_label.setText(result.name)
         self._loaded_result = result

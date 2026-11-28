@@ -1772,7 +1772,11 @@ class NewDoePage(QWidget):
         self.finish("Stopped. Finished results are saved.")
 
     def open_results(self):
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.directory)))
+        from new_doe_report import REPORT_NAME
+
+        report = self.directory / REPORT_NAME
+        target = report if report.is_file() else self.directory
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(target.resolve())))
 
     def export_learning_results(self):
         from file_dialog import QFileDialog

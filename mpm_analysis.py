@@ -192,5 +192,8 @@ def execute_mpm(geometry, settings, directory, *, remote=False, on_progress=None
 
 
 def run_local_mpm(geometry, settings, directory):
+    from analysis_result_report import publish_analysis_workbook
+
     execute_mpm(geometry, settings, directory)
+    publish_analysis_workbook(directory, "MPM")
     return str(directory)

@@ -74,9 +74,10 @@ class ResultDataSheet(QWidget):
         configure_copying(self.table)
         layout.addWidget(self.table, 1)
 
-    def load(self, folder, sheets):
+    def load(self, folder, sheets, *, kind="Mechanic"):
         self.folder = folder
         self.sheets = sheets
+        self.kind = kind
         self.sheet.blockSignals(True)
         self.sheet.clear()
         for sheet in sheets:
@@ -94,7 +95,12 @@ class ResultDataSheet(QWidget):
             previous.deleteLater()
 
     def _open_workbook(self):
-        path = workbook_for_result(self.folder, self.sheets)
+        if self.kind == "Mechanic":
+            path = workbook_for_result(self.folder, self.sheets)
+        else:
+            from analysis_result_report import publish_analysis_workbook
+
+            path = publish_analysis_workbook(self.folder, self.kind, sheets=self.sheets)
         if path is not None and QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.absolute()))):
             return
         QMessageBox.warning(self, translate("Results"),

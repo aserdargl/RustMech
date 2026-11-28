@@ -156,6 +156,14 @@ def read_mechanical_report(folder, summary=None):
         if len(stress.headers) == 2:
             curves.append(ResultCurve(stress.name, stress.excel_name, stress, 0, 1, _sample_curve(stress, 0, 1)))
     sheets.extend(curve.sampled for curve in curves if curve.sampled is not None)
+    for filenames, name, excel_name in (
+        (("standardized_stress_strain.csv",), "Standardized stress–strain", "Standart Gerilme-Gerinim"),
+        (("compression_metrics.csv",), "Compression metrics", "Basma Metrikleri"),
+        (("02_MeshQuality/quality_report.csv", "quality_report.csv"), "Mesh quality", "Ağ Kalitesi"),
+    ):
+        sheet = _read_curve(folder, filenames, name, excel_name)
+        if sheet:
+            sheets.append(sheet)
     return sheets, curves
 
 
@@ -168,27 +176,30 @@ def _excel_value(value):
 
 
 def write_mechanical_workbook(folder, summary=None, *, filename=WORKBOOK_NAME):
+    sheets, curves = read_mechanical_report(folder, summary)
+    return write_result_workbook(Path(folder) / filename, sheets, curves)
+
+
+def write_result_workbook(target, sheets, curves=()):
     """Write the report atomically so a failed export leaves the previous file intact."""
     from xlsxwriter import Workbook
 
-    folder = Path(folder)
-    sheets, curves = read_mechanical_report(folder, summary)
-    target = folder / filename
-    with TemporaryDirectory(prefix=".rustmech-report-", dir=folder) as temporary:
+    target = Path(target)
+    with TemporaryDirectory(prefix=".rustmech-report-", dir=target.parent) as temporary:
         staged = Path(temporary) / WORKBOOK_NAME
         with Workbook(staged, {"strings_to_formulas": False, "strings_to_urls": False,
                                "tmpdir": temporary}) as workbook:
-            workbook.set_properties({"title": f"RustMech · {folder.name}"})
+            workbook.set_properties({"title": f"RustMech · {target.parent.name}"})
             header = workbook.add_format({"bold": True, "font_color": "white", "bg_color": "#24486C"})
             for sheet in sheets:
-                if len(sheet.rows) >= 1_048_576:
-                    raise ValueError(f"{sheet.name} exceeds the Excel row limit.")
+                if len(sheet.rows) >= 1_048_576 or len(sheet.headers) > 16_384:
+                    raise ValueError(f"{sheet.name} exceeds the Excel worksheet limits.")
                 worksheet = workbook.add_worksheet(sheet.excel_name)
                 worksheet.hide_gridlines(2)
                 worksheet.freeze_panes(1, 0)
                 worksheet.write_row(0, 0, sheet.headers, header)
                 for column, heading in enumerate(sheet.headers):
-                    width = max(16, len(heading) + 4)
+                    width = min(65, max(16, len(str(heading)) + 4))
                     if sheet.headers == ("Parameter", "Value"):
                         width = 46 if column == 0 else 54
                     worksheet.set_column(column, column, width)
@@ -230,19 +241,22 @@ def publish_mechanical_workbook(folder, summary=None, *, filename=WORKBOOK_NAME)
 
 
 def workbook_for_result(folder, sheets):
-    """Open current reports directly and give legacy workbooks a separate sampled copy."""
+    """Open current reports directly and preserve legacy workbooks when adding sheets."""
     path = folder / WORKBOOK_NAME
     if not path.is_file():
         return publish_mechanical_workbook(folder)
-    expected = {sheet.excel_name for sheet in sheets}.intersection(name for _, name in SAMPLED_SHEETS.values())
+    sampled = {name for _, name in SAMPLED_SHEETS.values()}
+    extra = {"Standart Gerilme-Gerinim", "Basma Metrikleri", "Ağ Kalitesi"}
+    expected = {sheet.excel_name for sheet in sheets} & (sampled | extra)
     if not expected:
         return path
-    try:
-        with ZipFile(path) as archive:
-            manifest = ElementTree.fromstring(archive.read("xl/workbook.xml"))
-        if expected <= {sheet.get("name") for sheet in manifest.findall("{*}sheets/{*}sheet")}:
-            return path
-    except (OSError, BadZipFile, KeyError, ElementTree.ParseError):
-        pass
-    sampled = folder / SAMPLED_WORKBOOK_NAME
-    return sampled if sampled.is_file() else publish_mechanical_workbook(folder, filename=sampled.name)
+    alternate = folder / ("Sonuclar_Gruplu.xlsx" if expected & extra else SAMPLED_WORKBOOK_NAME)
+    for candidate in (path, alternate):
+        try:
+            with ZipFile(candidate) as archive:
+                manifest = ElementTree.fromstring(archive.read("xl/workbook.xml"))
+            if expected <= {sheet.get("name") for sheet in manifest.findall("{*}sheets/{*}sheet")}:
+                return candidate
+        except (OSError, BadZipFile, KeyError, ElementTree.ParseError):
+            continue
+    return publish_mechanical_workbook(folder, filename=alternate.name)

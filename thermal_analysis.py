@@ -180,7 +180,11 @@ def execute_thermal_case(specimen,flow,thermal,directory):
             if path.exists(): logs += "\n"+name+"\n"+path.read_text(errors="replace")[-2400:]
         raise RuntimeError("Transient CHT failed. "+logs[-7000:])
     report_analysis_step("Processing temperature history and thermal results…")
-    return summarize_thermal_case(directory)
+    report = summarize_thermal_case(directory)
+    from analysis_result_report import publish_analysis_workbook
+
+    publish_analysis_workbook(directory, "Thermal (CHT)")
+    return report
 
 
 def _internal_regions(blocks):

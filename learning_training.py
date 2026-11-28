@@ -178,4 +178,7 @@ def train(request, directory, progress=print):
     temporary = report_path.with_suffix(".tmp")
     temporary.write_text(json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8")
     temporary.replace(report_path)
+    from analysis_result_report import publish_analysis_workbook
+
+    publish_analysis_workbook(directory, "Deep Learning")
     return report

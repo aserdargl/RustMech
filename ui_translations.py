@@ -675,6 +675,18 @@ No load-bearing step was resolved before damage. Reduce the load increment.|Hasa
 History|Geçmiş
 Summary|Özet
 Open Excel workbook|Excel dosyasını aç
+Export Excel|Excel'e aktar
+Stiffness matrix|Rijitlik matrisi
+Elastic constants|Elastik sabitler
+Load cases|Yükleme durumları
+Layer damage|Katman hasarı
+Flow metrics|Akış metrikleri
+Axial profile|Eksenel profil
+Temperature history|Sıcaklık geçmişi
+Predictions|Tahminler
+Standardized stress–strain|Standart gerilme-gerinim
+Compression metrics|Basma metrikleri
+Mesh quality|Ağ kalitesi
 No saved curves for this run.|Bu koşu için kayıtlı eğri yok.
 Force–displacement|Kuvvet–yer değiştirme
 Stress–strain|Gerilme–gerinim

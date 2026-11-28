@@ -342,14 +342,30 @@ def _rebase_paths(directory,result, *, rewrite_summaries=True):
 
 
 def _publish_downloaded_workbooks(output, operation):
-    if operation not in ("mechanical", "doe_solve"):
+    if operation not in ANALYSIS_OPERATIONS:
         return
+    from analysis_result_report import SUMMARY_MARKERS, publish_analysis_workbook, report_kind
     from mechanical_result_report import COMPLETED_STATUSES, WORKBOOK_NAME, publish_mechanical_workbook
 
+    folders = {path.parent for marker in SUMMARY_MARKERS for path in output.rglob(marker)}
+    for folder in sorted(folders):
+        try:
+            kind = report_kind(folder)
+        except (OSError, ValueError):
+            continue
+        if kind:
+            publish_analysis_workbook(folder, kind)
+    if operation == "convergence_level" and (output / "result.json").is_file():
+        publish_analysis_workbook(output, "Mesh convergence")
+    if operation not in ("mechanical", "doe_solve", "convergence_level"):
+        return
     for summary in output.rglob("summary.json"):
         if not (summary.parent / "04_Graphs").is_dir() or (summary.parent / WORKBOOK_NAME).is_file():
             continue
-        report = json.loads(summary.read_text(encoding="utf-8"))
+        try:
+            report = json.loads(summary.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
         if isinstance(report, dict) and report.get("status") in COMPLETED_STATUSES:
             publish_mechanical_workbook(summary.parent, report)
 

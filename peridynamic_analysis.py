@@ -318,4 +318,8 @@ def run_compression(settings, options, folder=None, *, on_progress=report_analys
 
 
 def run_local_compression(settings, options, folder=None):
-    return dict(operation="peridynamic_solve", run_folder=run_compression(settings, options, folder))
+    from analysis_result_report import publish_analysis_workbook
+
+    folder = run_compression(settings, options, folder)
+    publish_analysis_workbook(folder, "Peridynamics")
+    return dict(operation="peridynamic_solve", run_folder=folder)

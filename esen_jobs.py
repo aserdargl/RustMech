@@ -307,6 +307,9 @@ def run_md_locally(directory, record, package, work, selection, executable):
             save_job(directory, record, state="Failed", detail=message)
         else:
             save_job(directory, record, state="Completed")
+            from analysis_result_report import publish_analysis_workbook
+
+            publish_analysis_workbook(work, "ESEN")
     except (OSError, ValueError) as error:
         save_job(directory, record, state="Failed", detail=str(error))
 
@@ -653,3 +656,6 @@ umask 077
             if not any(folder.iterdir()):
                 folder.rmdir()
         output.rename(destination)
+        from analysis_result_report import publish_analysis_workbook
+
+        publish_analysis_workbook(destination, "ESEN")

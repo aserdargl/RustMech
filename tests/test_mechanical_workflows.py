@@ -152,7 +152,8 @@ def test_local_analysis_reports_supplied_mesh(monkeypatch, tmp_path, error, imba
         try:
             assert workbook.sheetnames == [
                 "Özet", "Analiz Ayarları", "Kuvvet-Yer Değiştirme", "Gerilme-Gerinim",
-                "Kuvvet-Yer Değ. (100 Nokta)", "Gerilme-Gerinim (100 Nokta)", "Grafikler",
+                "Kuvvet-Yer Değ. (100 Nokta)", "Gerilme-Gerinim (100 Nokta)",
+                "Standart Gerilme-Gerinim", "Basma Metrikleri", "Ağ Kalitesi", "Grafikler",
             ]
             assert workbook["Özet"]["B3"].value == status
             assert workbook["Kuvvet-Yer Değiştirme"]["C3"].value == 2.0
@@ -207,6 +208,6 @@ def test_truba_worker_reports_mechanics(monkeypatch, tmp_path, operation):
     from truba_remote import _publish_downloaded_workbooks
 
     _publish_downloaded_workbooks(output, operation)
-    assert (folder / WORKBOOK_NAME).is_file() is (operation in {"mechanical", "doe_solve"})
+    assert (folder / WORKBOOK_NAME).is_file()
     if operation == "mechanical":
         assert payload["summary"] == {**summary, "run_folder": run_folder}

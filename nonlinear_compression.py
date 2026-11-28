@@ -1887,6 +1887,7 @@ class RustMechDialog(QDialog):
         show_restored_window(self.result_history)
 
     def _open_saved_result(self, result):
+        from analysis_result_report import REPORTS, publish_analysis_workbook, read_fft_result
         from ui_language import translate
 
         path = result.path
@@ -1903,7 +1904,7 @@ class RustMechDialog(QDialog):
                 self.render_preview()
                 return True
             if result.kind == "DAMASK FFT":
-                report = json.loads((path / "status.json").read_text(encoding="utf-8"))
+                report = read_fft_result(path)
                 self._show_fft_results(report, path, remember=False)
                 self._select_settings_method(self._fft_method_index)
                 return True
@@ -1918,6 +1919,10 @@ class RustMechDialog(QDialog):
         except (OSError, ValueError, KeyError, TypeError, RuntimeError):
             # A legacy or incomplete viewer payload can still be browsed on disk.
             pass
+        if result.kind in REPORTS:
+            workbook = publish_analysis_workbook(path, result.kind)
+            if workbook is not None and QDesktopServices.openUrl(QUrl.fromLocalFile(str(workbook.absolute()))):
+                return True
         if path.exists() and QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.absolute()))):
             return True
         QMessageBox.warning(self.result_history, translate("Results"),
@@ -2239,7 +2244,7 @@ class RustMechDialog(QDialog):
         self.fft_elastic_constants.setWordWrap(True)
         fields.addWidget(self.fft_elastic_constants)
         self.fft_elastic_constants.hide()
-        self.fft_results_button = QPushButton("Open FFT results")
+        self.fft_results_button = QPushButton("Open Excel workbook")
         self.fft_results_button.setAutoDefault(False)
         self.fft_results_button.hide()
         self.fft_results_button.clicked.connect(self._open_fft_results)
@@ -2249,16 +2254,24 @@ class RustMechDialog(QDialog):
             saved = preferences.value("fft/latestResultFolder", "", type=str)
             if saved:
                 try:
+                    from analysis_result_report import read_fft_result
+
                     folder = Path(saved)
-                    result = json.loads((folder / "status.json").read_text(encoding="utf-8"))
-                    if result["state"] == "complete":
-                        self._show_fft_results(result, folder)
+                    self._show_fft_results(read_fft_result(folder), folder, remember=False)
                 except (OSError, ValueError, TypeError, KeyError):
                     pass
 
     def _open_fft_results(self):
-        if self.fft_result_folder is not None:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.fft_result_folder)))
+        from analysis_result_report import WORKBOOK_NAME, publish_analysis_workbook
+        from ui_language import translate
+
+        if self.fft_result_folder is None:
+            return
+        path = publish_analysis_workbook(self.fft_result_folder, "DAMASK FFT")
+        if path is not None and QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.absolute()))):
+            return
+        QMessageBox.warning(self, translate("Results"), translate("Cannot open saved result: {path}").format(
+            path=path or self.fft_result_folder / WORKBOOK_NAME))
 
     def _fft_settings(self, settings: Settings, *, geometry=None) -> Settings:
         material = self.fft_material_editor.material_settings()
@@ -2283,13 +2296,16 @@ class RustMechDialog(QDialog):
         ]
         self.fft_matrix.setPlainText("\n".join([labels, *rows]))
         geometry = (result.get("settings") or {}).get("structure_name")
-        cell = f"{geometry} · " if geometry else ""
-        self.fft_result_summary.setText(
-            f"{cell}{result['grid']}³ · ϕ = {result['solid_volume_fraction']:.1%} · "
-            f"Eᵥ/Eₛ = {result['void_stiffness_ratio']:.4g} · MPa"
-        )
+        details = [geometry] if geometry else []
+        if result.get("grid") is not None:
+            details.append(f"{result['grid']}³")
+        for key, label, spec in (("solid_volume_fraction", "ϕ", ".1%"),
+                                 ("void_stiffness_ratio", "Eᵥ/Eₛ", ".4g")):
+            if result.get(key) is not None:
+                details.append(f"{label} = {format(result[key], spec)}")
+        self.fft_result_summary.setText(" · ".join([*details, "MPa"]))
         constants = result.get("elastic_constants")
-        if constants is None:
+        if not constants:
             constants = directional_elastic_constants(result["stiffness_mpa"])
         lines = [translate("Directional elastic constants")]
         if constants:
@@ -4325,9 +4341,11 @@ class RustMechDialog(QDialog):
                     self._update_status_visuals("pending", "● PARTIAL RESULTS", False)
             return
         if result.get("operation") == "fft_solve":
+            from analysis_result_report import read_fft_result
+
             folder = Path(folder)
             try:
-                self._show_fft_results(json.loads((folder / "status.json").read_text(encoding="utf-8")), folder)
+                self._show_fft_results(read_fft_result(folder), folder)
             except (OSError, ValueError, KeyError, TypeError) as error:
                 if announce:
                     self.status.setText(f"Analysis failed: {error}")

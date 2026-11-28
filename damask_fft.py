@@ -201,13 +201,18 @@ def run_periodic_fft(settings, grid, void_ratio, distribution, folder, *, on_pro
         solid = sample_periodic_cell(settings, grid)
         lengths = fft_dimensions(settings)
         size_mm = lengths[0] if len(set(lengths)) == 1 else lengths
-        return solve_cell(solid, size_mm, settings.young_modulus,
-                          settings.poisson_ratio, void_ratio, distribution, folder,
-                          settings_snapshot=asdict(settings), on_progress=on_progress)
+        result = solve_cell(solid, size_mm, settings.young_modulus,
+                            settings.poisson_ratio, void_ratio, distribution, folder,
+                            settings_snapshot=asdict(settings), on_progress=on_progress)
     except Exception as exc:
         state = "cancelled" if (folder / CANCEL_FILE).exists() else "failed"
         write_json(folder / "status.json", {"state": state, "error": str(exc)})
         raise RuntimeError(f"{exc}\n{folder}") from exc
+    if distribution is not None:
+        from analysis_result_report import publish_analysis_workbook
+
+        publish_analysis_workbook(folder, "DAMASK FFT")
+    return result
 
 
 def _validate_grid(grid):
