@@ -5,7 +5,7 @@ import time
 import unittest
 from unittest.mock import MagicMock, Mock, patch
 from openpyxl import load_workbook
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QModelIndex, QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QAbstractSpinBox, QLabel, QLineEdit, QPushButton, QStyle, QStyleOptionComboBox, QTableWidget, QWidget,
@@ -26,6 +26,86 @@ class NewDoeTests(unittest.TestCase):
         self.app.processEvents()
         self.assertIs(page.window(), self.window.doe_window)
         return page
+
+    def test_rename_matrix_from_fixed_and_variable_parameters(self):
+        from new_doe_page import DoeRenameDialog
+        from new_doe_report import REPORT_NAME
+        from window_caption import CAPTION_PROPERTY
+
+        page = self.page()
+        self.assertFalse(page.rename.isEnabled())
+        page.operation.setCurrentIndex(page.operation.findData("mechanical"))
+        factors = {factor.path[-1]: factor for factor in page.factors}
+        structure = factors["structure_name"].fixed
+        structure.setCurrentIndex(structure.findData("Gyroid"))
+        mesh = factors["local_mesh_size"]
+        mesh.variable.setChecked(True)
+        mesh.mode.setCurrentIndex(mesh.mode.findData("list"))
+        mesh.selection.setText("0.05, 0.1")
+        page.create()
+        self.assertTrue(page.rename.isEnabled(), page.status.text())
+        self.assertEqual(page.sheet.headerData(1, Qt.Orientation.Horizontal, Qt.ItemDataRole.DisplayRole), "Name")
+        initial_names = page.sheet.names[:]
+        page.rename.click()
+        dialog, = (item for item in page.findChildren(DoeRenameDialog) if item.isVisible())
+        self.assertEqual(dialog.property(CAPTION_PROPERTY).height(), 25)
+        dialog.setGeometry(100, 105, 550, 375)
+        self.app.processEvents()
+        bounds = dialog.geometry()
+        fixed = next(label.buddy() for label in dialog.findChildren(QLabel) if label.text() == "Fixed parameters")
+        variable = next(label.buddy() for label in dialog.findChildren(QLabel) if label.text() == "Variable parameters")
+        mesh_key, type_key = "settings/local_mesh_size", "settings/structure_name"
+        self.assertEqual(fixed.findData(mesh_key), -1)
+        self.assertEqual(variable.findData(type_key), -1)
+        add_fixed, add_variable = (button for button in dialog.findChildren(QPushButton) if button.text() == "Add")
+        variable.setCurrentIndex(variable.findData(mesh_key))
+        add_variable.click()
+        fixed.setCurrentIndex(fixed.findData(type_key))
+        add_fixed.click()
+        self.assertEqual(dialog.order.item(1).text(), "Type · Gyroid")
+        self.assertEqual(dialog.names, ["0.05_Gyroid", "0.1_Gyroid"])
+        self.assertTrue(dialog.order.dragEnabled())
+        self.app.processEvents()
+        self.assertLess(dialog.order.visualItemRect(dialog.order.item(0)).x(),
+                        dialog.order.visualItemRect(dialog.order.item(1)).x())
+        # Internal drag-and-drop and the keyboard-accessible controls both move model rows.
+        self.assertTrue(dialog.order.model().moveRow(QModelIndex(), 1, QModelIndex(), 0))
+        expected = ["Gyroid_0.05", "Gyroid_0.1"]
+        self.assertEqual(dialog.names, expected)
+        self.assertEqual(page.sheet.names, initial_names)
+        dialog.confirm.click()
+        self.assertEqual([page.sheet.index(i, 1).data() for i in range(2)], expected)
+
+        page.operation.setCurrentIndex(page.operation.findData("fft_solve"))
+        page.operation.setCurrentIndex(page.operation.findData("mechanical"))
+        page.create()
+        self.assertEqual(page.sheet.names, expected)
+        cancelled = page.open_rename()
+        self.assertEqual(cancelled.geometry(), bounds)
+        cancelled.remove_component()
+        cancelled.reject()
+        self.assertEqual(page.sheet.names, expected)
+
+        def solve(_request, folder, _controller):
+            job = Mock()
+            job.done.return_value = True
+            job.result.return_value = str(folder)
+            return job
+
+        with patch("doe_studio.results_directory", return_value=Path(self.temp.name)), \
+                patch("new_doe_page.launch", side_effect=solve):
+            page.start(remote=False)
+            self.assertFalse(page.rename.isEnabled())
+            for _ in page.rows:
+                page.advance()
+        with (page.directory / REPORT_NAME).open("rb") as stream:
+            workbook = load_workbook(stream, read_only=True)
+            try:
+                summary = workbook["Sonuçlar"]
+                self.assertEqual([summary["B2"].value, summary["B3"].value], expected)
+                self.assertEqual([summary["A2"].value, summary["A3"].value], ["EXP-0001", "EXP-0002"])
+            finally:
+                workbook.close()
 
     def test_results_selection_and_test_names_reach_the_saved_workbook(self):
         from new_doe_report import REPORT_NAME, REPORT_OPTIONS_NAME, RESULT_OUTPUTS

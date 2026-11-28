@@ -197,6 +197,10 @@ QTableWidget::item, QTableView#esenActiveJobs::item, QListWidget::item { padding
 QTableWidget::item:selected, QTableView#esenActiveJobs::item:selected, QDialog#trubaSyncWindow QTreeView::item:selected, QListWidget::item:selected {
     background: #E5E5E5; color: #111827;
 }
+QListWidget#doeNameParts::item {
+    background: #F3F4F6; border: 1px solid #AAAAAA; border-radius: 2px; padding: 0 8px;
+}
+QListWidget#doeNameParts::item:selected { background: #E8F1F8; border-color: #265AA1; }
 QHeaderView::section {
     background: #E8E8E8; color: #111827; font-size: 12px; font-weight: 400;
     padding: 3px 4px; border: none; border-right: 1px solid #CBD5E1; border-bottom: 1px solid #CBD5E1;

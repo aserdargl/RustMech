@@ -662,6 +662,17 @@ Run folder|Çalışma klasörü
 Results|Sonuçlar
 Test name|Test adı
 Test name prefix|Test adı öneki
+Rename|Yeniden adlandır
+Rename samples|Numuneleri yeniden adlandır
+Fixed parameters|Sabit parametreler
+Variable parameters|Değişken parametreler
+Select parameter|Parametre seç
+Naming order|Adlandırma sırası
+Drag parameters to change the order.|Sıralamayı değiştirmek için parametreleri sürükleyin.
+Move left|Sola taşı
+Move right|Sağa taşı
+Preview|Önizleme
+Some sample names repeat.|Bazı numune adları tekrarlanıyor.
 Optional|İsteğe bağlı
 Mechanical summary|Mekanik analiz özeti
 FFT summary|FFT özeti

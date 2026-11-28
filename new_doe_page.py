@@ -1,6 +1,7 @@
 """Independent operation-specific experiment planner in the DoE window."""
 from collections import deque
 import csv
+from decimal import Decimal
 import json
 from math import isfinite
 from time import monotonic
@@ -8,12 +9,13 @@ from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
-from PySide6.QtCore import QAbstractTableModel, QEvent, QModelIndex, QPoint, QSignalBlocker, Qt, QTimer, QUrl
+from PySide6.QtCore import QAbstractTableModel, QEvent, QModelIndex, QPoint, QSignalBlocker, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox,
                                QDialog, QDoubleSpinBox, QFormLayout, QHeaderView,
-                               QHBoxLayout, QLabel, QLayout, QLineEdit, QMainWindow, QMenu, QPushButton,
-                               QScrollArea, QSpinBox, QSplitter,
+                               QHBoxLayout, QLabel, QLayout, QLineEdit, QListView, QListWidget, QListWidgetItem,
+                               QMainWindow, QMenu, QPushButton,
+                               QScrollArea, QSpinBox, QSplitter, QStyle,
                                QStackedWidget, QTabWidget, QTableView, QTableWidget, QTableWidgetItem,
                                QVBoxLayout, QWidget)
 
@@ -153,6 +155,20 @@ def display(value):
 
 def parameter_value(request, path):
     return (request if len(path) == 1 else request[path[0]])[path[-1]]
+
+
+def name_component(value):
+    if isinstance(value, float) and isfinite(value):
+        decimal = format(Decimal(str(value)), "f")
+        return decimal.rstrip("0").rstrip(".") if "." in decimal else decimal
+    if isinstance(value, dict):
+        value = value.get("name")
+    return (display(value).strip() if value is not None else "") or "Automatic"
+
+
+def names_from_rule(rows, rule):
+    paths = [key.split("/") for key in rule]
+    return ["_".join(name_component(parameter_value(row, path)) for path in paths) for row in rows]
 
 
 def number(value, source, bounds=None):
@@ -503,7 +519,7 @@ class ExperimentMatrix(QAbstractTableModel):
             if orientation == Qt.Orientation.Vertical:
                 return experiment_name(section + 1)
             if section < 2:
-                return translate(("Status", "Test name")[section])
+                return translate(("Status", "Name")[section])
             return translate(self.columns[section - 2].label)
 
     def data(self, index, role):
@@ -527,6 +543,10 @@ class ExperimentMatrix(QAbstractTableModel):
         self.details[row] = detail
         index = self.index(row, 0)
         self.dataChanged.emit(index, index)
+
+    def set_names(self, names):
+        self.names = names
+        self.dataChanged.emit(self.index(0, 1), self.index(len(names) - 1, 1))
 
 
 class DoeTrubaJobsWindow(QMainWindow):
@@ -692,6 +712,164 @@ class DoeRunDialog(QDialog):
         layout.addLayout(actions)
 
 
+class DoeRenameDialog(QDialog):
+    def __init__(self, parent, factors, rule, rows, default_names):
+        super().__init__(parent)
+        self.setObjectName("doeRenameSamples")
+        self.setWindowTitle("Rename samples")
+        self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint)
+        self.setWindowModality(Qt.WindowModality.WindowModal)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        self.resize(500, 345)
+        self.rows = rows
+        self.default_names = default_names
+        self.labels = {}
+        self.pickers = []
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(6)
+        form = QFormLayout()
+        form.setVerticalSpacing(3)
+        layout.addLayout(form)
+        labels = [translate(factor.label) for factor in factors]
+        variable_paths = set()
+        for factor, label in zip(factors, labels, strict=True):
+            if labels.count(label) > 1:
+                label = f"{label} · {translate(parameter_group(factor.path, rows[0]['operation']))}"
+            first = parameter_value(rows[0], factor.path)
+            if factor.variable.isChecked() or any(parameter_value(row, factor.path) != first for row in rows):
+                variable_paths.add(factor.path)
+            else:
+                value = name_component(first)
+                if len(value) > 24:
+                    value = value[:23] + "…"
+                label = f"{label} · {translate(value)}"
+            self.labels["/".join(factor.path)] = label
+        for variable, title in ((False, "Fixed parameters"), (True, "Variable parameters")):
+            combo = CompactComboBox()
+            combo.setFixedWidth(COMBO_WIDTH)
+            for factor in factors:
+                if (factor.path in variable_paths) == variable:
+                    key = "/".join(factor.path)
+                    combo.addItem(self.labels[key], key)
+            combo.setPlaceholderText(translate("Select parameter"))
+            combo.setCurrentIndex(-1)
+            add = QPushButton("Add")
+            add.setAutoDefault(False)
+            add.setFixedHeight(CONTROL_HEIGHT)
+            self.pickers.append((combo, add))
+            combo.currentIndexChanged.connect(self.update_add_buttons)
+            add.clicked.connect(lambda _checked=False, combo=combo: self.add_component(combo.currentData()))
+            controls = QHBoxLayout()
+            controls.addWidget(combo)
+            controls.addWidget(add)
+            controls.addStretch()
+            label = QLabel(title)
+            label.setBuddy(combo)
+            combo.setAccessibleName(title)
+            form.addRow(label, controls)
+
+        layout.addWidget(QLabel("Naming order"))
+        self.order = QListWidget()
+        self.order.setObjectName("doeNameParts")
+        self.order.setAccessibleName("Naming order")
+        self.order.setToolTip("Drag parameters to change the order.")
+        self.order.setFlow(QListView.Flow.LeftToRight)
+        self.order.setWrapping(False)
+        self.order.setSpacing(2)
+        self.order.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        self.order.setDragDropOverwriteMode(False)
+        self.order.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.order.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.order.setFixedHeight(CONTROL_HEIGHT + 6)
+        self.order.horizontalScrollBar().rangeChanged.connect(self.resize_order)
+        layout.addWidget(self.order)
+        editing = QHBoxLayout()
+        for label, action in (("Move left", lambda: self.move_component(-1)),
+                              ("Move right", lambda: self.move_component(1)),
+                              ("Remove", self.remove_component)):
+            button = QPushButton(label)
+            button.setAutoDefault(False)
+            button.setFixedHeight(CONTROL_HEIGHT)
+            button.clicked.connect(action)
+            editing.addWidget(button)
+        editing.addStretch()
+        layout.addLayout(editing)
+
+        layout.addWidget(QLabel("Preview"))
+        self.preview = QListWidget()
+        self.preview.setAccessibleName("Preview")
+        self.preview.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        layout.addWidget(self.preview, 1)
+        self.warning = QLabel("Some sample names repeat.")
+        layout.addWidget(self.warning)
+        actions = QHBoxLayout()
+        actions.addStretch()
+        cancel, self.confirm = QPushButton("Cancel"), QPushButton("Apply")
+        width = max(button.fontMetrics().horizontalAdvance(label)
+                    for button in (cancel, self.confirm)
+                    for label in (button.text(), turkish(button.text()))) + 24
+        for button, callback in ((cancel, self.reject), (self.confirm, self.accept)):
+            button.setAutoDefault(False)
+            button.setProperty("managesLocalizedWidth", True)
+            button.setFixedSize(width, CONTROL_HEIGHT)
+            button.clicked.connect(callback)
+            actions.addWidget(button)
+        self.confirm.setProperty("primary", True)
+        layout.addLayout(actions)
+
+        for key in rule:
+            self.add_component(key, refresh=False)
+        self.order.model().rowsMoved.connect(self.refresh_preview)
+        self.refresh_preview()
+
+    def rule(self):
+        return tuple(self.order.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.order.count()))
+
+    def resize_order(self, minimum, maximum):
+        scrollbar_height = self.order.style().pixelMetric(QStyle.PixelMetric.PM_ScrollBarExtent)
+        self.order.setFixedHeight(CONTROL_HEIGHT + 6 + (scrollbar_height if maximum > minimum else 0))
+
+    def add_component(self, key, *, refresh=True):
+        if key not in self.labels or key in self.rule():
+            return
+        label = self.labels[key]
+        item = QListWidgetItem(label)
+        item.setData(Qt.ItemDataRole.UserRole, key)
+        item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsDropEnabled)
+        item.setSizeHint(QSize(self.order.fontMetrics().horizontalAdvance(label) + 24, CONTROL_HEIGHT))
+        self.order.addItem(item)
+        self.order.setCurrentItem(item)
+        if refresh:
+            self.refresh_preview()
+
+    def move_component(self, step):
+        index = self.order.currentRow()
+        target = index + step
+        if index >= 0 and 0 <= target < self.order.count():
+            self.order.model().moveRow(QModelIndex(), index, QModelIndex(), target + (step > 0))
+            self.order.setCurrentRow(target)
+
+    def remove_component(self):
+        if self.order.currentRow() >= 0:
+            self.order.takeItem(self.order.currentRow())
+            self.refresh_preview()
+
+    def update_add_buttons(self, *_):
+        selected = self.rule()
+        for combo, button in self.pickers:
+            key = combo.currentData()
+            button.setEnabled(key is not None and key not in selected)
+
+    def refresh_preview(self, *_):
+        rule = self.rule()
+        self.update_add_buttons()
+        self.names = names_from_rule(self.rows, rule) if rule else self.default_names
+        self.preview.clear()
+        self.preview.addItems(self.names[:5])
+        self.warning.setVisible(len(set(self.names)) != len(self.names))
+
+
 class NewDoePage(QWidget):
     def __init__(self, host, preferences=None, *, sampling=False, header=None):
         super().__init__()
@@ -701,6 +879,7 @@ class NewDoePage(QWidget):
         self.preference_prefix = "deepLearning" if sampling else "doe"
         self._loaded_operation = None
         self._drafts = {}
+        self._name_rule = ()
         self._run_options = {}
         self._parallel_experiments = {}
         self._draft_timer = QTimer(self, interval=300, singleShot=True)
@@ -762,6 +941,12 @@ class NewDoePage(QWidget):
         operation_row.addWidget(operation_label)
         operation_row.addWidget(self.operation)
         operation_row.addStretch()
+        self.rename = QPushButton("Rename")
+        self.rename.setAutoDefault(False)
+        self.rename.setFixedHeight(CONTROL_HEIGHT)
+        self.rename.setEnabled(False)
+        self.rename.clicked.connect(self.open_rename)
+        operation_row.addWidget(self.rename)
         if header is None:
             layout.addWidget(operation_bar)
         else:
@@ -911,6 +1096,21 @@ class NewDoePage(QWidget):
         show_restored_window(dialog)
         return dialog
 
+    def open_rename(self):
+        if not self.matrix_current or not self.rows or self.timer.isActive():
+            return
+        dialog = DoeRenameDialog(self, self.sheet.columns, self.current_name_rule(self.sheet.columns),
+                                 self.rows, self.default_names())
+
+        def apply():
+            self._name_rule = dialog.rule()
+            self.sheet.set_names(dialog.names)
+            self.save_draft()
+
+        dialog.accepted.connect(apply)
+        show_restored_window(dialog)
+        return dialog
+
     @staticmethod
     def table(headers):
         table = QTableWidget(0, len(headers))
@@ -968,6 +1168,7 @@ class NewDoePage(QWidget):
     def invalidate(self, *_):
         self.matrix_current = False
         self.run.setEnabled(False)
+        self.rename.setEnabled(False)
         self.status.clear()
 
     def inputs_changed(self, *_):
@@ -985,6 +1186,8 @@ class NewDoePage(QWidget):
         op = self._loaded_operation
         draft = {"/".join(factor.path): factor.draft() for factor in self.factors}
         draft["results"] = {"outputs": self.selected_outputs(), "prefix": self.test_prefix.text().strip()}
+        if self._name_rule:
+            draft["nameRule"] = list(self._name_rule)
         if self.sampling:
             draft["sampling"] = {"count": self.lhs_count.value(), "seed": self.lhs_seed.value()}
         if self._drafts.get(op) != draft:
@@ -1027,6 +1230,9 @@ class NewDoePage(QWidget):
             if not isinstance(draft, dict):
                 draft = {}
             self._drafts[op] = draft
+            rule = draft.get("nameRule", [])
+            self._name_rule = (tuple(dict.fromkeys(rule))
+                               if isinstance(rule, list) and all(isinstance(key, str) for key in rule) else ())
             if self.sampling:
                 options = draft.get("sampling", {})
                 self.lhs_count.setValue(100)
@@ -1367,6 +1573,15 @@ class NewDoePage(QWidget):
             else:
                 editor.setText(display(value))
 
+    def default_names(self):
+        prefix = self.test_prefix.text()
+        return [experiment_title(experiment_name(i), row["operation"], row["settings"], prefix)
+                for i, row in enumerate(self.rows, 1)]
+
+    def current_name_rule(self, factors):
+        available = {"/".join(factor.path) for factor in factors}
+        return self._name_rule if available.issuperset(self._name_rule) else ()
+
     def create(self):
         if not self.loaded or self.timer.isActive():
             return
@@ -1397,8 +1612,8 @@ class NewDoePage(QWidget):
             self.status.setText(translate(str(error)))
             return
         self.rows = rows
-        names = [experiment_title(experiment_name(i), row["operation"], row["settings"], self.test_prefix.text())
-                 for i, row in enumerate(rows, 1)]
+        rule = self.current_name_rule(active_factors)
+        names = names_from_rule(rows, rule) if rule else self.default_names()
         self.sheet.reset(rows, active_factors, names)
         if self.sampling:
             self.export_csv.setEnabled(False)
@@ -1408,6 +1623,7 @@ class NewDoePage(QWidget):
             self.preview.setColumnWidth(i, max(100, width + 20))
         self.matrix_current = True
         self.run.setEnabled(True)
+        self.rename.setEnabled(True)
         self.status.setText(f"{len(rows)} experiments ready.")
         self.save_draft()
 
@@ -1492,6 +1708,7 @@ class NewDoePage(QWidget):
                        self.apply_button, self.run_settings):
             widget.setEnabled(not busy)
         self.run.setEnabled(not busy and self.matrix_current)
+        self.rename.setEnabled(not busy and self.matrix_current)
         self.stop.setEnabled(busy)
         if busy and self.sampling:
             self.export_csv.setEnabled(False)
@@ -1876,8 +2093,8 @@ class DoEStudioWindow(ExperimentWindow):
         layout.addWidget(pages, 1)
         header_controls = (
             *(self.navigation.buttons.button(index) for index in range(3)),
-            self.doe.settings_button, self.doe.variables_button, self.doe.operation,
-            self.lhs.settings_button, self.lhs.variables_button, self.lhs.operation,
+            self.doe.settings_button, self.doe.variables_button, self.doe.operation, self.doe.rename,
+            self.lhs.settings_button, self.lhs.variables_button, self.lhs.operation, self.lhs.rename,
         )
         for current, following in zip(header_controls, header_controls[1:]):
             QWidget.setTabOrder(current, following)
