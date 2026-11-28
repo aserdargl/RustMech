@@ -172,6 +172,7 @@ QTabBar::tab:disabled { background: #EBEBEB; color: #808080; border-color: #D6D6
 #setupTabs QTabBar::tab { padding: 0 8px; }
 #doeNavigation QPushButton { padding: 0 10px; }
 #doeNavigation QPushButton:focus { padding: 0 9px; }
+QPushButton#doeRenameButton { padding: 0 8px; }
 #viewportToolbar { background: #F8FAFC; border: 1px solid #CBD5E1; border-radius: 2px; }
 #viewportToolbar QPushButton, #viewportToolbar QToolButton { font-size: 12px; }
 #viewportToolbar QToolButton#headerMenu { padding-right: 12px; }

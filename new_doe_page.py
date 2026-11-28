@@ -7,7 +7,7 @@ from math import isfinite
 from time import monotonic
 from pathlib import Path
 
-from PySide6.QtCore import QAbstractTableModel, QEvent, QModelIndex, QPoint, QSignalBlocker, QSize, Qt, QTimer, QUrl
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPoint, QSignalBlocker, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox,
                                QDialog, QDoubleSpinBox, QFormLayout, QHeaderView,
@@ -944,7 +944,9 @@ class NewDoePage(QWidget):
         operation_row.addWidget(self.operation)
         operation_row.addStretch()
         self.rename = QPushButton("Rename")
+        self.rename.setObjectName("doeRenameButton")
         self.rename.setAutoDefault(False)
+        self.rename.setProperty("managesLocalizedWidth", True)
         self.rename.setFixedHeight(CONTROL_HEIGHT)
         self.rename.setEnabled(False)
         self.rename.clicked.connect(self.open_rename)
@@ -1050,7 +1052,6 @@ class NewDoePage(QWidget):
             command_row.addWidget(button)
         matrix_layout.addLayout(command_row)
         self.input_tabs.currentChanged.connect(self.align_matrix_top)
-        self.inputs.verticalScrollBar().valueChanged.connect(self.align_matrix_top)
         self.run.setEnabled(False)
         self.stop.setEnabled(False)
         self.open.setEnabled(False)
@@ -1128,6 +1129,9 @@ class NewDoePage(QWidget):
     def showEvent(self, event):
         super().showEvent(event)
         self.size_operation()
+        rename_width = max(self.rename.fontMetrics().horizontalAdvance(label)
+                           for label in ("Rename", turkish("Rename"))) + 20
+        self.rename.setFixedWidth(max(SELECTOR_BUTTON_WIDTH, rename_width))
         command_width = max(button.fontMetrics().horizontalAdvance(label)
                             + (24 if button.menu() else 16)
                             for button in self.commands
@@ -1141,21 +1145,22 @@ class NewDoePage(QWidget):
             self.load()
         self.align_matrix_top()
 
-    def eventFilter(self, watched, event):
-        if watched is self.sections.get("Structure") and event.type() in (QEvent.Type.Move, QEvent.Type.Show):
-            self.align_matrix_top()
-        return super().eventFilter(watched, event)
-
     def align_matrix_top(self, *_):
         matrix_panel = self.preview.parentWidget()
         if self.input_tabs.currentWidget() is self.variations:
-            top = self.variations.mapTo(self.splitter, QPoint()).y()
+            left_header = self.variations.horizontalHeader()
+            top = left_header.mapTo(self.splitter, QPoint()).y()
+            height = left_header.height()
         else:
             viewport = self.inputs.viewport()
-            structure = self.sections.get("Structure", viewport)
-            top = max(viewport.mapTo(self.splitter, QPoint()).y(), structure.mapTo(self.splitter, QPoint()).y())
+            top = viewport.mapTo(self.splitter, QPoint()).y()
+            height = CONTROL_HEIGHT
+            first = next(iter(self.sections.values()), None)
+            if first is not None:
+                top += self.inputs.widget().layout().contentsMargins().top() + first.header_rect().top()
+        self.preview.horizontalHeader().setFixedHeight(height)
         matrix_layout = matrix_panel.layout()
-        inset = max(0, top - matrix_panel.y())
+        inset = max(0, top - matrix_panel.y() - self.preview.frameWidth())
         if matrix_layout.contentsMargins().top() != inset:
             matrix_layout.setContentsMargins(0, inset, 0, 0)
             matrix_layout.activate()
@@ -1258,8 +1263,6 @@ class NewDoePage(QWidget):
                     continue
                 section = SidebarGroupBox(title)
                 self.sections[title] = section
-                if title == "Structure":
-                    section.installEventFilter(self)
                 stack.addWidget(section)
                 body = QVBoxLayout(section.content)
                 body.setContentsMargins(2, 0, 2, 1)

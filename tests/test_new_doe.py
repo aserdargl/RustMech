@@ -27,6 +27,13 @@ class NewDoeTests(unittest.TestCase):
         self.assertIs(page.window(), self.window.doe_window)
         return page
 
+    def assert_matrix_header_aligned(self, page, section):
+        heading = section.header_rect()
+        header = page.preview.horizontalHeader()
+        self.assertEqual(header.mapToGlobal(QPoint()).y(),
+                         section.mapToGlobal(heading.topLeft()).y())
+        self.assertEqual(header.height(), heading.height())
+
     def test_rename_matrix_from_fixed_and_variable_parameters(self):
         from new_doe_page import DoeRenameDialog
         from new_doe_report import REPORT_NAME
@@ -34,6 +41,11 @@ class NewDoeTests(unittest.TestCase):
 
         page = self.page()
         self.assertFalse(page.rename.isEnabled())
+        for language in ("tr", "en"):
+            self.window.language_manager.set_language(language)
+            self.app.processEvents()
+            self.assertEqual(page.rename.height(), page.settings_button.height())
+            self.assertGreaterEqual(page.rename.width(), page.rename.fontMetrics().horizontalAdvance(page.rename.text()) + 16)
         page.operation.setCurrentIndex(page.operation.findData("mechanical"))
         factors = {factor.path[-1]: factor for factor in page.factors}
         structure = factors["structure_name"].fixed
@@ -371,7 +383,7 @@ class NewDoeTests(unittest.TestCase):
         page.apply_button.click()
         self.assertEqual(len(page.rows), 3, page.status.text())
         self.assertFalse(page.export_csv.isEnabled())
-        self.assertEqual(page.preview.mapToGlobal(QPoint()).y(), page.sections["Structure"].mapToGlobal(QPoint()).y())
+        self.assert_matrix_header_aligned(page, page.sections["Structure"])
 
         def solve(request, folder, _controller):
             job = Mock()
@@ -461,8 +473,7 @@ class NewDoeTests(unittest.TestCase):
         for expanded in (True, False):
             page.sections["Standard test"].set_expanded(expanded)
             self.app.processEvents()
-            self.assertEqual(page.preview.mapToGlobal(QPoint()).y(),
-                             page.sections["Structure"].mapToGlobal(QPoint()).y())
+            self.assert_matrix_header_aligned(page, page.sections["Standard test"])
         fields = {factor.path[-1]: factor for factor in page.factors}
         fields["cell_size"].fixed.setValue(2.5)
         fields["mesh_resolution"].variable.setChecked(True)
@@ -966,7 +977,7 @@ class NewDoeTests(unittest.TestCase):
             self.assertIs(settings_table.cellWidget(row, 0), fields[key].variable)
             self.assertEqual(settings_table.item(row, 1).text(), fields[key].label)
         self.assertTrue(page.preview.isVisible())
-        self.assertEqual(page.preview.mapToGlobal(QPoint()).y(), geometry.mapToGlobal(QPoint()).y())
+        self.assert_matrix_header_aligned(page, geometry)
         self.assertFalse(any(label.text() == "Experiment matrix" for label in page.findChildren(QLabel)))
         self.assertGreater(page.preview.mapTo(page, QPoint()).x(),
                            page.input_tabs.mapTo(page, QPoint()).x() + page.input_tabs.width())
