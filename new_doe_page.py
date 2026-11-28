@@ -576,7 +576,7 @@ class ExperimentNameDelegate(QStyledItemDelegate):
 class ExperimentMatrixView(QTableView):
     """Fit identifier columns in the viewport and wrap names that need more room."""
 
-    def __init__(self):
+    def __init__(self, preferences, *, widths_key):
         super().__init__()
         self.setModel(ExperimentMatrix(self))
         self.setAccessibleName("Experiment matrix")
@@ -586,18 +586,24 @@ class ExperimentMatrixView(QTableView):
         self.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         self.names = ExperimentNameDelegate(self)
         self.setItemDelegateForColumn(1, self.names)
+        self._preferences = preferences
+        self._widths_key = widths_key
+        saved_widths = preferences.value(widths_key, {}) if preferences is not None else {}
+        self._manual_widths = ({key: width for key, width in saved_widths.items() if type(width) is int and width > 0}
+                               if isinstance(saved_widths, dict) else {})
         self._auto_sizing = False
-        self._manual_widths = set()
         self._name_layout = None
         self._fit_timer = QTimer(self, interval=30, singleShot=True)
         self._fit_timer.timeout.connect(self.fit_identity_columns)
         self.horizontalHeader().sectionResized.connect(self._column_resized)
-        self.model().modelReset.connect(self._fit_timer.start)
+        self.model().modelAboutToBeReset.connect(self._begin_column_reset)
+        self.model().modelReset.connect(self._restore_column_widths)
         self.model().dataChanged.connect(lambda *_: self._fit_timer.start())
         self.viewport().installEventFilter(self)
         manager = getattr(QApplication.instance(), "_rustmech_language", None)
         if manager is not None:
             manager.changed.connect(self._language_changed)
+        self._restore_column_widths()
 
     def eventFilter(self, watched, event):
         if watched is self.viewport() and event.type() == QEvent.Type.Resize:
@@ -609,10 +615,39 @@ class ExperimentMatrixView(QTableView):
         self.fit_identity_columns()
         self.horizontalHeader().viewport().update()
 
-    def _column_resized(self, column, _old, _new):
-        if not self._auto_sizing and column in (0, 1):
-            self._manual_widths.add(column)
+    def _column_key(self, column):
+        if column < 2:
+            return ("status", "name")[column]
+        return "parameter/" + "/".join(self.model().columns[column - 2].path)
+
+    def _column_resized(self, column, _old, width):
+        if self._auto_sizing or width <= 0 or not 0 <= column < self.model().columnCount():
+            return
+        self._manual_widths[self._column_key(column)] = width
+        if self._preferences is not None:
+            self._preferences.setValue(self._widths_key, self._manual_widths)
+        if column < 2:
             self._fit_timer.start()
+
+    def _begin_column_reset(self):
+        self._auto_sizing = True
+
+    def _restore_column_widths(self):
+        model = self.model()
+        metrics = self.fontMetrics()
+        self._auto_sizing = True
+        try:
+            for column in range(model.columnCount()):
+                width = self._manual_widths.get(self._column_key(column))
+                if width is None and column >= 2:
+                    label = model.columns[column - 2].label
+                    content = max(metrics.horizontalAdvance(text) for text in (label, turkish(label)))
+                    width = max(100, content + 20)
+                if width is not None:
+                    self.setColumnWidth(column, width)
+        finally:
+            self._auto_sizing = False
+        self.fit_identity_columns()
 
     def fit_identity_columns(self):
         model = self.model()
@@ -621,10 +656,10 @@ class ExperimentMatrixView(QTableView):
         text_padding = 2 * self.style().pixelMetric(QStyle.PixelMetric.PM_FocusFrameHMargin) + 6
         self._auto_sizing = True
         try:
-            if 0 not in self._manual_widths:
+            if "status" not in self._manual_widths:
                 content = max((metrics.horizontalAdvance(translate(state)) for state in set(model.states)), default=0)
                 self.setColumnWidth(0, max(header.sectionSizeHint(0), content + text_padding))
-            if 1 not in self._manual_widths:
+            if "name" not in self._manual_widths:
                 available = self.viewport().width() - self.columnWidth(0)
                 name_width = header.sectionSizeHint(1)
                 for name in model.names:
@@ -1118,7 +1153,7 @@ class NewDoePage(QWidget):
             self.export_csv.setAutoDefault(False)
             self.export_csv.setEnabled(False)
             self.export_csv.clicked.connect(self.export_learning_results)
-        self.preview = ExperimentMatrixView()
+        self.preview = ExperimentMatrixView(preferences, widths_key=f"{self.preference_prefix}/matrixColumnWidths")
         self.sheet = self.preview.model()
         matrix_layout.addWidget(self.preview, 1)
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -1721,10 +1756,6 @@ class NewDoePage(QWidget):
         self.sheet.reset(rows, active_factors, names)
         if self.sampling:
             self.export_csv.setEnabled(False)
-        self.preview.fit_identity_columns()
-        for i, factor in enumerate(self.sheet.columns, 2):
-            width = max(self.fontMetrics().horizontalAdvance(label) for label in (factor.label, turkish(factor.label)))
-            self.preview.setColumnWidth(i, max(100, width + 20))
         self.matrix_current = True
         self.run.setEnabled(True)
         self.rename.setEnabled(True)

@@ -42,7 +42,7 @@ class DoEWindowTests(unittest.TestCase):
             del self.app._rustmech_window_state
         self.temp.cleanup()
 
-    def test_geometry_maximized_state_and_both_methods_splitters_restore(self):
+    def test_geometry_splitters_and_matrix_column_widths_restore(self):
         from nonlinear_compression import RustMechDialog
         from solver_profiles import SolverProfileStore
 
@@ -64,6 +64,18 @@ class DoEWindowTests(unittest.TestCase):
         self.app.processEvents()
         first.lhs.splitter.setSizes([420, 610])
         first.lhs.variables_splitter.setSizes([390, 215])
+        method_widths = ((74, 183, 141), (91, 207, 168))
+        for index, (page, widths) in enumerate(zip((first.doe, first.lhs), method_widths)):
+            first.navigation.buttons.button(index).click()
+            page.create()
+            self.assertTrue(page.matrix_current, page.status.text())
+            factor_column = next(column for column, factor in enumerate(page.sheet.columns, 2)
+                                 if factor.path == ("void_ratio",))
+            self.assertGreater(factor_column, 2)
+            for column, width in zip((0, 1, factor_column), widths):
+                page.preview.horizontalHeader().resizeSection(column, width)
+            page.create()
+            self.assertEqual(tuple(page.preview.columnWidth(column) for column in (0, 1, factor_column)), widths)
         self.app.processEvents()
         frame = first.frameGeometry()
         doe_sizes = first.doe.splitter.sizes()
@@ -75,7 +87,8 @@ class DoEWindowTests(unittest.TestCase):
         first.close()
 
         from new_doe_page import DoEStudioWindow
-        second = DoEStudioWindow(host, self.store.settings)
+        preferences = QSettings(self.store.settings.fileName(), QSettings.Format.IniFormat)
+        second = DoEStudioWindow(host, preferences)
         second.setStyleSheet(STUDIO_STYLESHEET)
         self.windows.append(second)
         second.open_workspace()
@@ -89,3 +102,15 @@ class DoEWindowTests(unittest.TestCase):
         self.app.processEvents()
         self.assertEqual(second.lhs.splitter.sizes(), lhs_sizes)
         self.assertEqual(second.lhs.variables_splitter.sizes(), lhs_variable_sizes)
+
+        for index, (page, widths) in enumerate(zip((second.doe, second.lhs), method_widths)):
+            second.navigation.buttons.button(index).click()
+            self.assertEqual((page.preview.columnWidth(0), page.preview.columnWidth(1)), widths[:2])
+            void_ratio = next(factor for factor in page.factors if factor.path == ("void_ratio",))
+            void_ratio.variable.setChecked(True)
+            void_ratio.first.setValue(0.01)
+            void_ratio.last.setValue(0.09)
+            page.create()
+            self.assertTrue(page.matrix_current, page.status.text())
+            self.assertIs(page.sheet.columns[0], void_ratio)
+            self.assertEqual(tuple(page.preview.columnWidth(column) for column in range(3)), widths)
