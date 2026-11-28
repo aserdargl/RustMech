@@ -607,11 +607,14 @@ def test_meam_source_columns_collapse_independently_and_restore(tmp_path):
             assert tuple(first.md_source_cards) == ("nist", "lammps", "postech", "openkim")
             postech = first.md_source_cards["postech"]
             width = postech.width()
-            postech.toggle.click()
+            assert postech.toggle.parentWidget() is postech.header
+            assert postech.toggle.geometry().right() < postech.heading.x()
+            QTest.mouseClick(postech.toggle, Qt.MouseButton.LeftButton)
             app.processEvents()
             assert postech.width() < width
             assert postech.property("esenCard") == "sourceCollapsed"
             assert postech.toggle.arrowType() == Qt.ArrowType.RightArrow
+            assert postech.header.isVisible() and not postech.heading.isVisible()
             assert postech.vertical_title.isVisible() and postech.vertical_title.text() == "POSTECH"
             assert all(not control.isVisible() for control in first.md_source_groups["postech"])
             assert first.md_source_cards["openkim"].header.isVisible()
@@ -631,9 +634,10 @@ def test_meam_source_columns_collapse_independently_and_restore(tmp_path):
             app.processEvents()
             assert all(card.collapsed for card in restored.md_source_cards.values())
             postech = restored.md_source_cards["postech"]
-            postech.toggle.click()
+            postech.toggle.setFocus()
+            QTest.keyClick(postech.toggle, Qt.Key.Key_Space)
             app.processEvents()
-            assert postech.header.isVisible() and not postech.vertical_title.isVisible()
+            assert postech.heading.isVisible() and not postech.vertical_title.isVisible()
             assert restored.md_source_groups["postech"][2].isVisible()
             assert restored.md_source_cards["openkim"].collapsed
         finally:

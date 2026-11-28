@@ -41,8 +41,15 @@ ESEN_STYLE = """
 QDialog#esenWorkspace { background: #F5F5F3; }
 QFrame[esenCard="true"] { background: #FCFCFB; border: 1px solid #D5DBE2; border-radius: 7px; }
 QFrame[esenCard="paper"] { background: #FFFFFF; border: 1px solid #D5DBE2; border-radius: 7px; }
-#esenSection { background: #E5ECF4; border: 1px solid #D5DBE2; border-radius: 5px;
-               color: #0F172A; font-size: 13px; padding: 0 5px; }
+#esenSection, QFrame#esenSourceHeader { background: #E5ECF4; border: 1px solid #D5DBE2; border-radius: 5px; }
+#esenSection { color: #0F172A; font-size: 13px; padding: 0 5px; }
+#esenSourceTitle { color: #0F172A; font-size: 13px; }
+QFrame#esenSourceHeader[collapsed="true"] { background: transparent; border-color: transparent; }
+QToolButton#esenSourceToggle { background: transparent; border: 1px solid transparent; border-radius: 3px;
+                               padding: 0; min-height: 0; }
+QToolButton#esenSourceToggle:hover { background: #D2E1F2; }
+QToolButton#esenSourceToggle:pressed { background: #BBD3ED; }
+QToolButton#esenSourceToggle:focus { border-color: #2563EB; }
 QFrame[esenCard="sourceCollapsed"] { background: #DCEBFA; border: 1px solid #B9CFE8; border-radius: 7px; }
 #esenWorkspace QPlainTextEdit, #esenWorkspace QListWidget {
     background: #FFFFFF; border: 1px solid #DCE3EC; border-radius: 3px;
@@ -162,15 +169,24 @@ class MeamSourceCard(QFrame):
     def __init__(self, title, expanded_actions, status_row, entries):
         super().__init__()
         self.title = title
-        self.header = QLabel(title)
-        self.header.setObjectName("esenSection")
+        self.header = QFrame()
+        self.header.setObjectName("esenSourceHeader")
         self.header.setFixedHeight(CONTROL_HEIGHT)
+        self.heading = QLabel(title)
+        self.heading.setObjectName("esenSourceTitle")
         self.vertical_title = VerticalSourceLabel(title)
         self.toggle = QToolButton()
-        self.toggle.setFixedSize(CONTROL_HEIGHT, CONTROL_HEIGHT)
+        self.toggle.setObjectName("esenSourceToggle")
+        self.toggle.setFixedSize(21, CONTROL_HEIGHT - 4)
+        self.toggle.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.toggle.setCursor(Qt.CursorShape.PointingHandCursor)
+        heading_row = QHBoxLayout(self.header)
+        heading_row.setContentsMargins(1, 1, 4, 1)
+        heading_row.setSpacing(0)
+        heading_row.addWidget(self.toggle)
+        heading_row.addWidget(self.heading, 1)
         row = QHBoxLayout()
         row.setSpacing(3)
-        row.addWidget(self.toggle)
         row.addWidget(self.header, 1)
         for action in expanded_actions:
             row.addWidget(action)
@@ -186,7 +202,7 @@ class MeamSourceCard(QFrame):
         body.addWidget(entries, 1)
         layout.addWidget(details, 1)
         layout.addWidget(self.vertical_title, 1)
-        self.expanded_widgets = (self.header, details, *expanded_actions)
+        self.expanded_widgets = (self.heading, details, *expanded_actions)
         self.collapsed = False
 
     def set_collapsed(self, collapsed):
@@ -194,6 +210,10 @@ class MeamSourceCard(QFrame):
         self.setProperty("esenCard", "sourceCollapsed" if collapsed else "paper")
         self.style().unpolish(self)
         self.style().polish(self)
+        self.header.setProperty("collapsed", collapsed)
+        self.header.style().unpolish(self.header)
+        self.header.style().polish(self.header)
+        self.header.layout().setContentsMargins(1, 1, 1 if collapsed else 4, 1)
         for widget in self.expanded_widgets:
             widget.setVisible(not collapsed)
         self.vertical_title.setVisible(collapsed)
