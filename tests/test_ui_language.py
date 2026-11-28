@@ -230,7 +230,8 @@ class LanguageTests(unittest.TestCase):
             window.sync_button.click()
             sync = window.sync_window
             self.assertEqual(sync.job_table.horizontalHeaderItem(2).text(), 'Analiz')
-            self.assertEqual(sync.input_path.parentWidget().title(), 'Yerel girdiler')
+            sync_inputs_heading = sync.input_path.parentWidget().layout().itemAt(0).widget()
+            self.assertEqual(sync_inputs_heading.text(), 'Yerel girdiler')
             self.assertFalse(window.remote_controller.requested)
             worker.assert_not_called()
             self.assertEqual(window.collect(), before)
@@ -242,7 +243,7 @@ class LanguageTests(unittest.TestCase):
             finite_element.trigger()
             self.assertEqual(window.sidebar_toggle.text(), 'Finite Element')
             self.assertEqual(panel.windowTitle(), 'Compute resources')
-            self.assertEqual(sync.input_path.parentWidget().title(), 'Local inputs')
+            self.assertEqual(sync_inputs_heading.text(), 'Local inputs')
             self.assertEqual(controller.study_name.text(), 'sample-study')
 
     def test_dynamic_translations_preserve_values_and_paths(self):

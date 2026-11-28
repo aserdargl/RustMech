@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pytest
 from PySide6.QtCore import QSettings, Qt, QTimer
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QToolButton
 
 from truba_desktop import DesktopStatus
 from truba_shared_session import DesktopSession
@@ -39,6 +39,15 @@ def wait_until(predicate):
     return False
 
 
+def click_folder(path, name):
+    crumb = next(widget for widget in path.crumbs.findChildren(QToolButton)
+                 if widget.isVisible() and widget.text() == name)
+    assert crumb.cursor().shape() == Qt.CursorShape.PointingHandCursor
+    path.scroll.ensureWidgetVisible(crumb, 0, 0)
+    assert path.childAt(crumb.mapTo(path, crumb.rect().center())) is crumb
+    QTest.mouseClick(crumb, Qt.MouseButton.LeftButton)
+
+
 def test_sync_local_pickers_show_nested_folders_without_a_saved_job(sync_window, tmp_path, monkeypatch):
     window = sync_window
     inputs, outputs = tmp_path / "source", tmp_path / "destination"
@@ -68,8 +77,8 @@ def test_sync_local_pickers_show_nested_folders_without_a_saved_job(sync_window,
 
     source = window.inputs.file_model
     destination = window.outputs.file_model
-    assert Path(window.input_path.text()) == inputs
-    assert Path(window.output_path.text()) == outputs
+    assert Path(window.input_path.folder) == inputs
+    assert Path(window.output_path.folder) == outputs
     assert wait_until(lambda: source.index(str(nested)).isValid())
     child = source.index(str(nested))
     window.inputs.expand(child)
@@ -78,11 +87,17 @@ def test_sync_local_pickers_show_nested_folders_without_a_saved_job(sync_window,
     assert wait_until(lambda: destination.index(str(outputs / "report.txt")).isValid())
     opened = []
     monkeypatch.setattr("truba_sync.QDesktopServices.openUrl", lambda url: opened.append(url.toLocalFile()) or True)
-    window.input_path.selectAll()
-    QTest.keyClicks(window.input_path, "..")
+    path = window.input_path
+    click_folder(path, inputs.name)
+    QTest.keyClicks(path.editor, "..")
     window.refresh_button.click()
-    assert window.input_path.text() == ".."
-    QTest.keyClick(window.input_path, Qt.Key.Key_Return)
+    window.activateWindow()
+    assert QTest.qWaitForWindowActive(window)
+    path.editor.setFocus()
+    window.inputs.setFocus()
+    assert wait_until(lambda: path.currentWidget() is path.scroll)
+    assert path.editor.text() == ".."
+    click_folder(path, tmp_path.name)
     assert window.isVisible()
     assert Path(source.filePath(window.inputs.rootIndex())) == tmp_path
     window.input_button.click()
@@ -124,15 +139,21 @@ def test_sync_remote_picker_navigates_and_selects_a_folder_without_a_saved_job(s
         QTimer.singleShot(0, select_folder)
         window.remote_button.click()
         assert observed == ["results.txt"]
-        assert window.remote_path.text() == child
+        assert window.remote_path.folder == child
         assert wait_until(lambda: window.remote.worker is None)
         assert window.remote.topLevelItem(0).text(0) == "results.txt"
         window.refresh_button.click()
         assert wait_until(lambda: window.remote.worker is None)
-        assert window.remote_path.text() == child
-        window.remote_path.setText("..")
-        QTest.keyClick(window.remote_path, Qt.Key.Key_Return)
+        path = window.remote_path
+        assert path.folder == child
+        assert "".join(path.parts.itemAt(i).widget().text() for i in range(path.parts.count())) == r"\arf\scratch\tester\project"
+        click_folder(path, "tester")
         assert window.isVisible()
-        assert window.remote_path.text() == root
+        assert path.folder == root
         assert wait_until(lambda: window.remote.worker is None)
         assert window.remote.topLevelItem(0).text(0) == "project"
+        click_folder(path, "tester")
+        QTest.keyClicks(path.editor, "project")
+        QTest.keyClick(path.editor, Qt.Key.Key_Return)
+        assert path.folder == child
+        assert wait_until(lambda: window.remote.worker is None)

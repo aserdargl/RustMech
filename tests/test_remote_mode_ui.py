@@ -314,7 +314,7 @@ class RemoteModeUiTests(unittest.TestCase):
             {model.fileName(model.index(row, 0, root)) for row in range(model.rowCount(root))},
             {"output", "run.slurm"},
         )
-        self.assertEqual(sync.output_path.text(), str(output))
+        self.assertEqual(sync.output_path.folder, str(output))
         self.assertIn("TRUBA", sync.remote.topLevelItem(0).text(0))
         record["state"] = "downloaded"
         path.write_text(json.dumps(record), encoding="utf-8")

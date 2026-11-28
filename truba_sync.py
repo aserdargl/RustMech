@@ -5,13 +5,13 @@ import posixpath
 from stat import S_ISDIR, S_ISLNK
 
 from paramiko import SSHException
-from PySide6.QtCore import QDir, QObject, QSize, QThread, QTimer, Qt, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QIcon
+from PySide6.QtCore import QDir, QEvent, QObject, QSize, QThread, QTimer, Qt, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QIcon, QPalette
 from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QFileSystemModel, QFrame, QGroupBox, QHeaderView, QHBoxLayout, QLabel,
-    QLineEdit, QPushButton, QSplitter, QSizePolicy, QStyle, QTableWidget, QTableWidgetItem,
+    QLineEdit, QPushButton, QScrollArea, QSplitter, QSizePolicy, QStackedWidget, QStyle, QTableWidget, QTableWidgetItem,
     QToolButton, QToolTip, QTreeView, QTreeWidget, QTreeWidgetItem,
-    QVBoxLayout,
+    QVBoxLayout, QWidget,
 )
 
 from file_dialog import QFileDialog, _style_dialog_buttons
@@ -159,6 +159,105 @@ class LocalFolderView(QTreeView):
         info = self.file_model.fileInfo(index)
         if info.isFile():
             QDesktopServices.openUrl(QUrl.fromLocalFile(info.absoluteFilePath()))
+
+
+class FolderPath(QStackedWidget):
+    folder_clicked = Signal(str)
+
+    def __init__(self, title):
+        super().__init__()
+        self.folder = ""
+        self.editor = QLineEdit()
+        self.editor.setAccessibleName(title)
+        self.editor.installEventFilter(self)
+        self.scroll = QScrollArea(widgetResizable=True)
+        self.scroll.setObjectName("syncFolderPath")
+        self.scroll.setAccessibleName(title)
+        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.scroll.setStyleSheet("""
+            QScrollArea#syncFolderPath { background: palette(base); border: 1px solid #A6B8CA; border-radius: 4px; }
+            QScrollBar:horizontal { height: 5px; }
+            QToolButton#syncFolderPart { border: none; padding: 0; margin: 0; }
+            QToolButton#syncFolderPart:hover, QToolButton#syncFolderPart:focus { background: #D6E8FA; }
+        """)
+        self.crumbs = QWidget()
+        self.crumbs.setBackgroundRole(QPalette.ColorRole.Base)
+        self.crumbs.setAutoFillBackground(True)
+        self.parts = QHBoxLayout(self.crumbs)
+        self.parts.setContentsMargins(2, 0, 2, 0)
+        self.parts.setSpacing(0)
+        self.parts.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.scroll.setWidget(self.crumbs)
+        scrollbar = self.scroll.horizontalScrollBar()
+        scrollbar.rangeChanged.connect(lambda _minimum, maximum: scrollbar.setValue(maximum))
+        self.addWidget(self.scroll)
+        self.addWidget(self.editor)
+        self.setCurrentWidget(self.editor)
+        self.setFixedHeight(25)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+
+    def show_folder(self, folder, path_type=Path):
+        if folder == self.folder:
+            return
+        self.folder = folder
+        self.editor.setText(folder)
+        self.editor.setModified(False)
+        self.setToolTip(folder)
+        while self.parts.count():
+            widget = self.parts.takeAt(0).widget()
+            widget.hide()
+            widget.deleteLater()
+        parts = path_type(folder).parts if folder else ()
+        for index, part in enumerate(parts):
+            if index and parts[index - 1] != "/":
+                self.parts.addWidget(QLabel("\\"))
+            name = part
+            if part == "/":
+                name = "\\"
+            elif index == 0 and len(parts) > 1:
+                name = part.removesuffix("\\")
+            target = str(path_type(*parts[:index + 1]))
+            crumb = QToolButton(self.crumbs)
+            crumb.setObjectName("syncFolderPart")
+            crumb.setProperty("preserveLabelText", True)
+            crumb.setText(name.replace("&", "&&"))
+            crumb.setAccessibleName(name)
+            crumb.setToolTip(target)
+            crumb.setAutoRaise(True)
+            crumb.setCursor(Qt.CursorShape.PointingHandCursor)
+            crumb.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            crumb.setFixedSize(crumb.fontMetrics().horizontalAdvance(name) + 2, 17)
+            if index == len(parts) - 1:
+                crumb.clicked.connect(self.edit_path)
+            else:
+                crumb.clicked.connect(lambda checked=False, target=target: self.folder_clicked.emit(target))
+            self.parts.addWidget(crumb)
+        self.setCurrentWidget(self.scroll if parts else self.editor)
+
+    def edit_path(self):
+        self.setCurrentWidget(self.editor)
+        self.editor.setFocus()
+        if not self.editor.isModified():
+            self.editor.selectAll()
+
+    def finish_edit(self):
+        self.editor.setText(self.folder)
+        self.editor.setModified(False)
+        if self.parts.count():
+            self.setCurrentWidget(self.scroll)
+            self.parts.itemAt(self.parts.count() - 1).widget().setFocus()
+
+    def _leave_editor(self):
+        if self.parts.count() and not self.editor.hasFocus():
+            self.setCurrentWidget(self.scroll)
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.FocusOut and self.parts.count():
+            QTimer.singleShot(0, self, self._leave_editor)
+        elif event.type() == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape and self.parts.count():
+            self.finish_edit()
+            return True
+        return super().eventFilter(watched, event)
 
 
 class RemoteFolderView(QTreeWidget):
@@ -339,13 +438,12 @@ class TrubaSyncWindow(QDialog):
             ("Choose local outputs folder",
              lambda: self._choose_local_folder("output_folder", self.output_path, "Choose local outputs folder")),
         )
-        self.input_path.returnPressed.connect(
-            lambda: self._apply_local_path("input_folder", self.input_path),
-        )
-        self.remote_path.returnPressed.connect(self._apply_remote_path)
-        self.output_path.returnPressed.connect(
-            lambda: self._apply_local_path("output_folder", self.output_path),
-        )
+        self.input_path.editor.returnPressed.connect(lambda: self._apply_local_path("input_folder", self.input_path))
+        self.input_path.folder_clicked.connect(lambda folder: self._apply_local_path("input_folder", self.input_path, folder))
+        self.remote_path.editor.returnPressed.connect(self._apply_remote_path)
+        self.remote_path.folder_clicked.connect(self._set_remote_folder)
+        self.output_path.editor.returnPressed.connect(lambda: self._apply_local_path("output_folder", self.output_path))
+        self.output_path.folder_clicked.connect(lambda folder: self._apply_local_path("output_folder", self.output_path, folder))
         columns.setSizes([275, 370, 275])
 
         splitter = QSplitter(Qt.Orientation.Vertical)
@@ -400,10 +498,7 @@ class TrubaSyncWindow(QDialog):
         heading.setObjectName("syncRemoteHeading" if chooser is None else "syncLocalHeading")
         heading.setFixedHeight(25)
         layout.addWidget(heading)
-        path = QLineEdit()
-        path.setAccessibleName(title)
-        path.setFixedHeight(25)
-        path.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        path = FolderPath(title)
         button = _folder_button(QStyle.StandardPixmap.SP_DirOpenIcon, button_label, open_folder)
         button.setIcon(QIcon(str(Path(__file__).resolve().parent / "assets" / "ui" / "folder.svg")))
         button.setFixedSize(25, 25)
@@ -434,7 +529,7 @@ class TrubaSyncWindow(QDialog):
         self.folder_dialog.view.retranslate_status()
         _style_dialog_buttons(self.folder_dialog.actions)
         for path in (self.input_path, self.remote_path, self.output_path):
-            path.setAccessibleDescription(translate("Enter a folder path. Use .. for the parent folder."))
+            path.editor.setAccessibleDescription(translate("Enter a folder path. Use .. for the parent folder."))
         self._update_remote_button(self.session.analysis_auth())
         self._update_hint()
 
@@ -508,7 +603,7 @@ class TrubaSyncWindow(QDialog):
             browse = True
         elif auth and auth.username != record.get("username"):
             auth = None
-        self._show_path(self.remote_path, folder)
+        self.remote_path.show_folder(folder, PurePosixPath)
         self.remote.show_folder(auth, folder, browse=browse, reload=reload)
 
     def _show_local_files(self, directory):
@@ -518,39 +613,33 @@ class TrubaSyncWindow(QDialog):
             output = next((str(path) for path in (root / "output", root / "results") if path.is_dir()), "")
         for path, view, folder in ((self.input_path, self.inputs, self.input_folder or directory),
                                    (self.output_path, self.outputs, output)):
-            self._show_path(path, folder)
+            path.show_folder(folder)
             view.show_folder(folder)
 
-    @staticmethod
-    def _show_path(path, folder):
-        if path.toolTip() != folder or not path.isModified():
-            if path.text() != folder:
-                path.setText(folder)
-            path.setToolTip(folder)
-
     def _choose_local_folder(self, attribute, path, title):
-        chosen = QFileDialog.getExistingDirectory(self, title, path.toolTip() or self.input_path.toolTip())
+        chosen = QFileDialog.getExistingDirectory(self, title, path.folder or self.input_path.folder)
         if chosen:
             setattr(self, attribute, chosen)
-            path.setModified(False)
             self._select(self.job_table.currentRow())
+            path.finish_edit()
 
     @staticmethod
     def _open_local_folder(path):
-        folder = path.toolTip()
+        folder = path.folder
         if folder and QDesktopServices.openUrl(QUrl.fromLocalFile(folder)):
             return
         QToolTip.showText(path.mapToGlobal(path.rect().bottomLeft()),
                           translate("Enter an existing local folder path."), path)
 
-    def _apply_local_path(self, attribute, path):
+    def _apply_local_path(self, attribute, path, target=None):
+        text = path.editor.text() if target is None else target
         try:
-            if not path.text():
+            if not text:
                 raise ValueError
-            folder = Path(path.text()).expanduser()
-            if not folder.is_absolute() and not path.toolTip():
+            folder = Path(text).expanduser()
+            if not folder.is_absolute() and not path.folder:
                 raise ValueError
-            folder = (Path(path.toolTip()) / folder).resolve(strict=True)
+            folder = (Path(path.folder) / folder).resolve(strict=True)
             if not folder.is_dir():
                 raise ValueError
         except (OSError, RuntimeError, ValueError):
@@ -558,17 +647,17 @@ class TrubaSyncWindow(QDialog):
                               translate("Enter an existing local folder path."), path)
             return
         setattr(self, attribute, str(folder))
-        path.setModified(False)
         self._select(self.job_table.currentRow())
+        path.finish_edit()
 
     def _update_remote_button(self, auth):
         self.remote_button.setEnabled(auth is not None)
-        self.remote_path.setReadOnly(auth is None)
+        self.remote_path.setEnabled(auth is not None)
         self.remote_button.setToolTip(translate("Choose TRUBA folder" if auth else "Connect in TRUBA."))
 
     def _apply_remote_path(self):
         auth = self.session.analysis_auth()
-        text = self.remote_path.text()
+        text = self.remote_path.editor.text()
         if auth is None or not text or "\0" in text:
             return
         folder = PurePosixPath(text)
@@ -576,6 +665,7 @@ class TrubaSyncWindow(QDialog):
             base = self.remote.request[1] if self.remote.request else f"/arf/scratch/{auth.username}"
             folder = PurePosixPath(base) / folder
         self._set_remote_folder(posixpath.normpath(str(folder)))
+        self.remote_path.finish_edit()
 
     def _choose_remote_folder(self):
         auth = self.session.analysis_auth()
@@ -590,7 +680,6 @@ class TrubaSyncWindow(QDialog):
         auth = self.session.analysis_auth()
         if auth is not None:
             self.remote_folder = (auth.username, folder)
-            self.remote_path.setModified(False)
             self._select(self.job_table.currentRow())
 
     def _refresh_files(self):
