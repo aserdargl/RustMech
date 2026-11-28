@@ -660,6 +660,16 @@ Effective E* (MPa)|Etkin E* (MPa)
 Effective modulus (MPa)|Etkin modül (MPa)
 Run folder|Çalışma klasörü
 Results|Sonuçlar
+Test name|Test adı
+Test name prefix|Test adı öneki
+Optional|İsteğe bağlı
+Mechanical summary|Mekanik analiz özeti
+FFT summary|FFT özeti
+MPM summary|MPM özeti
+Peridynamics summary|Peridinamik analiz özeti
+Flow summary|Akış özeti
+Thermal summary|Isıl analiz özeti
+Darcy–Forchheimer fit|Darcy–Forchheimer uyumu
 Tension–compression damage|Çekme–basma hasarı
 Tensile damage strength|Çekme hasar dayanımı
 Compressive damage strength|Basma hasar dayanımı

@@ -4,8 +4,7 @@ from pathlib import Path
 import time
 import unittest
 from unittest.mock import MagicMock, Mock, patch
-from xml.etree import ElementTree
-from zipfile import ZipFile
+from openpyxl import load_workbook
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
@@ -27,6 +26,55 @@ class NewDoeTests(unittest.TestCase):
         self.app.processEvents()
         self.assertIs(page.window(), self.window.doe_window)
         return page
+
+    def test_results_selection_and_test_names_reach_the_saved_workbook(self):
+        from new_doe_report import REPORT_NAME, REPORT_OPTIONS_NAME, RESULT_OUTPUTS
+
+        page = self.page()
+        for operation, outputs in RESULT_OUTPUTS.items():
+            page.operation.setCurrentIndex(page.operation.findData(operation))
+            self.assertEqual(next(reversed(page.sections)), "Results")
+            self.assertEqual(page.selected_outputs(), [output.filename for output in outputs])
+        page.operation.setCurrentIndex(page.operation.findData("fft_solve"))
+        page.test_prefix.setText("Batch A")
+        for name, checkbox in page.result_checks.items():
+            checkbox.setChecked(name == "stiffness_mpa.csv")
+        page.operation.setCurrentIndex(page.operation.findData("thermal_solve"))
+        self.assertEqual(page.test_prefix.text(), "")
+        page.operation.setCurrentIndex(page.operation.findData("fft_solve"))
+        self.assertEqual(page.test_prefix.text(), "Batch A")
+        self.assertEqual(page.selected_outputs(), ["stiffness_mpa.csv"])
+
+        page.apply_button.click()
+        name = page.sheet.names[0]
+        self.assertTrue(name.startswith("Batch A · FFT · "))
+        self.assertTrue(name.endswith(" · EXP-0001"))
+        self.assertEqual(page.sheet.index(0, 1).data(), name)
+
+        def solve(_request, folder, _controller):
+            (folder / "status.json").write_text('{"unselected": 123}', encoding="utf-8")
+            (folder / "stiffness_mpa.csv").write_text("MPa,XX\nXX,512.5\n", encoding="utf-8")
+            job = Mock()
+            job.done.return_value = True
+            job.result.return_value = str(folder)
+            return job
+
+        with patch("doe_studio.results_directory", return_value=Path(self.temp.name)), \
+                patch("new_doe_page.launch", side_effect=solve):
+            page.start(remote=False)
+            page.advance()
+        saved = json.loads((page.directory / REPORT_OPTIONS_NAME).read_text(encoding="utf-8"))
+        self.assertEqual(saved, {"outputs": ["stiffness_mpa.csv"], "names": {"EXP-0001": name}})
+        with (page.directory / REPORT_NAME).open("rb") as stream:
+            workbook = load_workbook(stream, read_only=True)
+            try:
+                self.assertEqual(workbook.sheetnames, ["Sonuçlar", "Rijitlik Matrisi", "Training Data"])
+                self.assertEqual(workbook["Sonuçlar"]["B2"].value, name)
+                results = list(workbook["Rijitlik Matrisi"].values)
+                self.assertEqual(results[1], ("EXP-0001", name, "stiffness_mpa.csv", "Var", "XX", 512.5))
+                self.assertNotIn("result.status.unselected", next(workbook["Training Data"].values))
+            finally:
+                workbook.close()
 
     def test_experimental_design_places_active_controls_below_the_method_buttons(self):
         page = self.page()
@@ -156,7 +204,7 @@ class NewDoeTests(unittest.TestCase):
             page.create()
             self.assertTrue(page.matrix_current, page.status.text())
             self.assertIsNone(page.rows[0]["settings"]["stl_resolution"])
-            index = page.sheet.index(0, page.sheet.columns.index(stl) + 1)
+            index = page.sheet.index(0, page.sheet.columns.index(stl) + 2)
             self.assertEqual(index.data(), "Automatic")
             stl.fixed.setText("0.125")
             page.create()
@@ -1214,18 +1262,18 @@ class NewDoeTests(unittest.TestCase):
                 record = json.loads((page.directory / f"row_{i:05d}" / "experiment.json").read_text(encoding="utf-8"))
                 self.assertEqual(record["slurm_job_id"], job_id)
             from new_doe_report import REPORT_NAME
-            with ZipFile(page.directory / REPORT_NAME) as workbook:
-                sheet = ElementTree.fromstring(workbook.read("xl/worksheets/sheet1.xml"))
-                result_rows = [[cell.findtext(".//{*}t") or cell.findtext("{*}v") for cell in row]
-                               for row in sheet.findall(".//{*}row")]
-            self.assertEqual(result_rows[0], ["Numune parametreleri"])
-            self.assertIn(["grid", "16", "24", "32", "40", "48"], result_rows)
-            starts = [result_rows.index([f"EXP-{i:04d}", f"grid = {grid}"])
-                      for i, grid in enumerate((16, 24, 32, 40, 48), 1)]
-            self.assertEqual(starts, sorted(starts))
-            self.assertIn(["Durum", "Failed"], result_rows[starts[0]:starts[1]])
-            for start, end, value in zip(starts[1:4], starts[2:], ("102", "301", "302"), strict=True):
-                self.assertIn(["XX", value], result_rows[start:end])
+            with (page.directory / REPORT_NAME).open("rb") as stream:
+                workbook = load_workbook(stream, read_only=True)
+                try:
+                    header, *overview = workbook["Sonuçlar"].values
+                    _, *stiffness = workbook["Rijitlik Matrisi"].values
+                finally:
+                    workbook.close()
+            self.assertEqual([row[0] for row in overview], [f"EXP-{i:04d}" for i in range(1, 6)])
+            self.assertEqual([row[header.index("grid")] for row in overview], [16, 24, 32, 40, 48])
+            self.assertEqual(overview[0][header.index("Durum")], "Failed")
+            self.assertEqual(stiffness[0][3], "Sonuç yok")
+            self.assertEqual([row[-2:] for row in stiffness[1:4]], [("XX", 102), ("XX", 301), ("XX", 302)])
             self.assertFalse(jobs.results_button.isEnabled())
             for row in (1, 2, 0):
                 table.selectRow(row)

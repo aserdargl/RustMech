@@ -25,8 +25,8 @@ from learning_page import LearningPage
 from new_doe_operations import (FAMILY_PATH, MAX_ROWS, OPERATIONS, TYPE_PATH, explicit_numbers, launch, lhs_matrix,
                                 matrix, matrix_request, parameters, snapshot, structure_choices, structure_families,
                                 structure_levels, validate)
-from new_doe_report import (LEARNING_CSV_NAME, LEARNING_RUN_PREFIX, experiment_name, write_doe_report,
-                            write_learning_csv)
+from new_doe_report import (LEARNING_CSV_NAME, LEARNING_RUN_PREFIX, REPORT_OPTIONS_NAME, RESULT_OUTPUTS,
+                            experiment_name, experiment_title, write_doe_report, write_learning_csv)
 from structure_library import ALL_STRUCTURES_BY_FAMILY, STRUCTURE_FAMILIES, resolve_family_and_name
 from studio_style import (COMBO_WIDTH, CONTROL_HEIGHT, CompactComboBox, CompactSpinBox, NumericLineEdit,
                           SidebarGroupBox)
@@ -483,9 +483,10 @@ class ExperimentMatrix(QAbstractTableModel):
         super().__init__(parent)
         self.reset([], [])
 
-    def reset(self, rows, factors):
+    def reset(self, rows, factors, names=()):
         self.beginResetModel()
         self.rows = rows
+        self.names = names
         self.columns = sorted(factors, key=lambda f: not f.variable.isChecked())
         self.states = ["Ready"] * len(rows)
         self.details = {}
@@ -495,13 +496,15 @@ class ExperimentMatrix(QAbstractTableModel):
         return 0 if parent.isValid() else len(self.rows)
 
     def columnCount(self, parent=QModelIndex()):
-        return 0 if parent.isValid() else 1 + len(self.columns)
+        return 0 if parent.isValid() else 2 + len(self.columns)
 
     def headerData(self, section, orientation, role):
         if role == Qt.ItemDataRole.DisplayRole:
             if orientation == Qt.Orientation.Vertical:
                 return experiment_name(section + 1)
-            return translate(self.columns[section - 1].label if section else "Status")
+            if section < 2:
+                return translate(("Status", "Test name")[section])
+            return translate(self.columns[section - 2].label)
 
     def data(self, index, role):
         if not index.isValid() or role not in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
@@ -511,7 +514,9 @@ class ExperimentMatrix(QAbstractTableModel):
             if role == Qt.ItemDataRole.ToolTipRole and self.details.get(row):
                 return self.details[row]
             return translate(self.states[row])
-        path = self.columns[column - 1].path
+        if column == 1:
+            return self.names[row]
+        path = self.columns[column - 2].path
         value = parameter_value(self.rows[row], path)
         if value is None and path[-1] in AUTOMATIC_NUMBER_FIELDS:
             return translate("Automatic")
@@ -979,6 +984,7 @@ class NewDoePage(QWidget):
         self._draft_timer.stop()
         op = self._loaded_operation
         draft = {"/".join(factor.path): factor.draft() for factor in self.factors}
+        draft["results"] = {"outputs": self.selected_outputs(), "prefix": self.test_prefix.text().strip()}
         if self.sampling:
             draft["sampling"] = {"count": self.lhs_count.value(), "seed": self.lhs_seed.value()}
         if self._drafts.get(op) != draft:
@@ -1139,6 +1145,7 @@ class NewDoePage(QWidget):
                 section.set_expanded(expanded.get(title, op == "fft_solve" or title == "Structure"))
             # Keep matrix combinations and CSV columns in the operation's parameter order.
             self.factors = [factors[path] for path, _ in fields]
+            self.add_results_section(stack, op, draft.get("results"), expanded.get("Results", True))
             for factor in self.factors:
                 if factor.material_card:
                     factor.fixed.activated.connect(
@@ -1162,6 +1169,40 @@ class NewDoePage(QWidget):
             self.loaded = False
         self.apply_button.setEnabled(self.loaded)
         self.align_matrix_top()
+
+    def add_results_section(self, stack, operation, options, expanded):
+        options = options if isinstance(options, dict) else {}
+        selected = options.get("outputs")
+        section = SidebarGroupBox("Results")
+        self.sections["Results"] = section
+        stack.addWidget(section)
+        body = QVBoxLayout(section.content)
+        body.setContentsMargins(4, 2, 4, 4)
+        body.setSpacing(CONTROL_GAP)
+        prefix_row = QHBoxLayout()
+        label = QLabel("Test name prefix")
+        prefix_row.addWidget(label)
+        self.test_prefix = text_field(options.get("prefix", ""))
+        self.test_prefix.setFixedWidth(NUMBER_WIDTH)
+        self.test_prefix.setMaxLength(60)
+        self.test_prefix.setPlaceholderText("Optional")
+        self.test_prefix.setAccessibleName("Test name prefix")
+        self.test_prefix.textChanged.connect(self.inputs_changed)
+        label.setBuddy(self.test_prefix)
+        prefix_row.addWidget(self.test_prefix)
+        prefix_row.addStretch()
+        body.addLayout(prefix_row)
+        self.result_checks = {}
+        for output in RESULT_OUTPUTS[operation]:
+            control = QCheckBox(output.label)
+            control.setChecked(not isinstance(selected, list) or output.filename in selected)
+            control.toggled.connect(self.inputs_changed)
+            self.result_checks[output.filename] = control
+            body.addWidget(control, alignment=Qt.AlignmentFlag.AlignLeft)
+        section.set_expanded(expanded)
+
+    def selected_outputs(self):
+        return [filename for filename, control in self.result_checks.items() if control.isChecked()]
 
     @staticmethod
     def fit_parameter_table(table):
@@ -1356,10 +1397,13 @@ class NewDoePage(QWidget):
             self.status.setText(translate(str(error)))
             return
         self.rows = rows
-        self.sheet.reset(rows, active_factors)
+        names = [experiment_title(experiment_name(i), row["operation"], row["settings"], self.test_prefix.text())
+                 for i, row in enumerate(rows, 1)]
+        self.sheet.reset(rows, active_factors, names)
         if self.sampling:
             self.export_csv.setEnabled(False)
-        for i, factor in enumerate(self.sheet.columns, 1):
+        self.preview.setColumnWidth(1, 245)
+        for i, factor in enumerate(self.sheet.columns, 2):
             width = max(self.fontMetrics().horizontalAdvance(label) for label in (factor.label, turkish(factor.label)))
             self.preview.setColumnWidth(i, max(100, width + 20))
         self.matrix_current = True
@@ -1399,6 +1443,10 @@ class NewDoePage(QWidget):
         directory = results_directory() / (prefix + datetime.now().strftime("%Y%m%d_%H%M%S_") + uuid4().hex[:8])
         try:
             directory.mkdir(parents=True)
+            (directory / REPORT_OPTIONS_NAME).write_text(json.dumps({
+                "outputs": self.selected_outputs(),
+                "names": {experiment_name(i): name for i, name in enumerate(self.sheet.names, 1)},
+            }, ensure_ascii=False), encoding="utf-8")
             with (directory / "matrix.csv").open("w", newline="", encoding="utf-8-sig") as stream:
                 writer = csv.writer(stream)
                 active_factors = [factor for factor in self.factors if factor.applicable]
