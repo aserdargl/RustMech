@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 from mechanical_result_report import COMPLETED_STATUSES, read_mechanical_report
 from mechanical_result_tabs import ResultCarbonPlot, ResultDataSheet
 from studio_style import CONTROL_HEIGHT
+from ui_copy import configure_copying
 from ui_language import translate
 
 
@@ -209,6 +210,7 @@ class ResultHistoryDialog(QDialog):
         self.table.verticalHeader().hide()
         self.table.verticalHeader().setDefaultSectionSize(CONTROL_HEIGHT)
         self.table.setAlternatingRowColors(True)
+        configure_copying(self.table)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -236,7 +238,7 @@ class ResultHistoryDialog(QDialog):
         buttons.addStretch()
         self.open_button = QPushButton("Open")
         self.open_button.setObjectName("primaryLaunchBtn")
-        self.open_button.clicked.connect(lambda: self._open_row(self.table.currentRow()))
+        self.open_button.clicked.connect(lambda: self._open_result(self._selected_result()))
         self.open_button.setEnabled(False)
         close_button = QPushButton("Close")
         close_button.clicked.connect(self.reject)
@@ -248,6 +250,10 @@ class ResultHistoryDialog(QDialog):
             buttons.addWidget(button)
         layout.addLayout(buttons)
         self.table.setFocus()
+        for row in range(self.table.rowCount()):
+            if self._result_at_row(row).kind == "Mechanic":
+                self.table.selectRow(row)
+                break
 
     def _update_open_button(self):
         result = self._selected_result()
@@ -256,8 +262,12 @@ class ResultHistoryDialog(QDialog):
             self.tabs.setTabEnabled(tab, result is not None and result.kind == "Mechanic")
 
     def _selected_result(self):
-        item = self.table.item(self.table.currentRow(), 0)
-        if item is not None and item.isSelected():
+        rows = self.table.selectionModel().selectedRows()
+        return self._result_at_row(rows[0].row()) if rows else None
+
+    def _result_at_row(self, row):
+        item = self.table.item(row, 0)
+        if item is not None:
             return self.results[item.data(Qt.ItemDataRole.UserRole)]
         return None
 
@@ -280,6 +290,8 @@ class ResultHistoryDialog(QDialog):
         self._loaded_result = result
 
     def _open_row(self, row):
-        item = self.table.item(row, 0)
-        if item is not None and self.open_result(self.results[item.data(Qt.ItemDataRole.UserRole)]):
+        self._open_result(self._result_at_row(row))
+
+    def _open_result(self, result):
+        if result is not None and self.open_result(result):
             self.accept()

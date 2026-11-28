@@ -1,19 +1,18 @@
 """PySide6 views of the same saved mechanical tables used by the Excel export."""
 
-import csv
-import io
 import json
 from numbers import Real
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt, QUrl
-from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
-    QApplication, QHBoxLayout, QHeaderView, QLabel, QMessageBox, QPushButton,
+    QHBoxLayout, QHeaderView, QLabel, QMessageBox, QPushButton,
     QStackedWidget, QTableView, QVBoxLayout, QWidget,
 )
 
 from mechanical_result_report import WORKBOOK_NAME, axis_label, publish_mechanical_workbook
 from studio_style import CONTROL_HEIGHT, CompactComboBox
+from ui_copy import configure_copying
 from ui_language import translate
 
 
@@ -72,9 +71,8 @@ class ResultDataSheet(QWidget):
         header.setStretchLastSection(True)
         header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.table.setProperty("preserveItemText", True)
+        configure_copying(self.table)
         layout.addWidget(self.table, 1)
-        self.copy = QShortcut(QKeySequence.StandardKey.Copy, self.table)
-        self.copy.activated.connect(self._copy_selection)
 
     def load(self, folder, sheets):
         self.folder = folder
@@ -91,18 +89,6 @@ class ResultDataSheet(QWidget):
         self.table.setModel(_ResultTableModel(sheet, self.table) if sheet else None)
         if previous is not None:
             previous.deleteLater()
-
-    def _copy_selection(self):
-        selection = self.table.selectedIndexes()
-        if not selection:
-            return
-        columns = sorted({index.column() for index in selection})
-        rows = sorted({index.row() for index in selection})
-        values = {(index.row(), index.column()): index.data() for index in selection}
-        clipboard = io.StringIO()
-        writer = csv.writer(clipboard, delimiter="\t", lineterminator="\n")
-        writer.writerows([values.get((row, column), "") for column in columns] for row in rows)
-        QApplication.clipboard().setText(clipboard.getvalue())
 
     def _open_workbook(self):
         path = self.folder / WORKBOOK_NAME
