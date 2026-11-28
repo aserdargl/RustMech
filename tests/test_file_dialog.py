@@ -88,19 +88,22 @@ def test_analysis_picker_creates_and_names_a_result_folder(picker_app, tmp_path)
     owner.close()
 
 
-def test_analysis_picker_rejects_a_folder_with_existing_results(monkeypatch, tmp_path):
+def test_analysis_picker_creates_separate_runs_in_a_folder_with_existing_results(picker_app, monkeypatch, tmp_path):
     existing = tmp_path / "Previous run"
     existing.mkdir()
     previous = existing / "summary.json"
     previous.write_text("previous results", encoding="utf-8")
-    choices = iter((str(existing), ""))
-    warnings = []
-    monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *_: next(choices))
-    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args))
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *_: str(existing))
 
-    assert choose_analysis_results_folder(None) is None
-    assert len(warnings) == 1
+    first = choose_analysis_results_folder(None)
+    second = choose_analysis_results_folder(None)
+
+    assert first != second
+    assert first.parent == second.parent == existing
+    assert first.is_dir() and second.is_dir()
     assert previous.read_text(encoding="utf-8") == "previous results"
+    settings = picker_app._rustmech_window_state.settings
+    assert settings.value(ANALYSIS_RESULTS_FOLDERS, [], type=list) == [str(first), str(second)]
 
 
 @pytest.mark.parametrize("method", ["getOpenFileName", "getOpenFileNames", "getSaveFileName", "getExistingDirectory"])

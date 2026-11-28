@@ -4,7 +4,9 @@ import os
 import re
 import sys
 from ctypes import wintypes
+from datetime import datetime
 from pathlib import Path
+from tempfile import mkdtemp
 
 from PySide6.QtCore import QDir, QEvent, QFileInfo, QObject, QProcess, QSettings, Qt, QUrl
 from PySide6.QtGui import QDesktopServices
@@ -329,20 +331,20 @@ def choose_analysis_results_folder(parent):
     while selected := QFileDialog.getExistingDirectory(parent, title, directory):
         folder = Path(selected)
         try:
-            empty = next(folder.iterdir(), None) is None
+            if next(folder.iterdir(), None) is not None:
+                prefix = datetime.now().strftime("Run_%Y%m%d_%H%M%S_")
+                folder = Path(mkdtemp(prefix=prefix, dir=folder))
         except OSError as error:
-            message = str(error)
+            QMessageBox.warning(parent, translate(title), str(error))
+            directory = selected
         else:
-            if empty:
-                settings = _dialog_settings()
-                folders = settings.value(ANALYSIS_RESULTS_FOLDERS, [], type=list)
-                if str(folder) not in folders:
-                    settings.setValue(ANALYSIS_RESULTS_FOLDERS, [*folders, str(folder)])
-                    settings.sync()
-                return folder
-            message = translate("Select an empty folder or create a new folder for this analysis.")
-        QMessageBox.warning(parent, translate(title), message)
-        directory = selected
+            path = str(folder)
+            settings = _dialog_settings()
+            folders = settings.value(ANALYSIS_RESULTS_FOLDERS, [], type=list)
+            if path not in folders:
+                settings.setValue(ANALYSIS_RESULTS_FOLDERS, [*folders, path])
+                settings.sync()
+            return folder
     return None
 
 

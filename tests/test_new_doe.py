@@ -1122,9 +1122,7 @@ class NewDoeTests(unittest.TestCase):
         page = self.page()
         page.create()
         root = Path(self.temp.name)
-        second = root / "Second run"
-        second.mkdir()
-        choices = ["", str(self.result_folder), "", str(second)]
+        choices = ["", str(self.result_folder), "", str(self.result_folder)]
 
         def solve(_request, folder, _controller):
             job = Mock()
@@ -1139,23 +1137,30 @@ class NewDoeTests(unittest.TestCase):
             self.assertIsNone(page.directory)
             self.assertFalse(page.timer.isActive())
 
-            for folder in (self.result_folder, second):
-                self.select_run_target(page, "local").confirm.click()
-                self.assertEqual(page.directory, folder)
-                self.assertEqual(launch.call_args.args[1].parent, folder)
-                page.advance()
-                self.assertTrue((folder / "matrix.csv").is_file())
-                self.assertTrue((folder / REPORT_NAME).is_file())
-                if folder == self.result_folder:
-                    self.select_run_target(page, "local").confirm.click()
-                    self.assertEqual(launch.call_count, 1)
-                    self.assertEqual(page.directory, folder)
+            self.select_run_target(page, "local").confirm.click()
+            self.assertEqual(page.directory, self.result_folder)
+            page.advance()
+            first_report = self.result_folder / REPORT_NAME
+            original = first_report.read_bytes()
+
+            self.select_run_target(page, "local").confirm.click()
+            self.assertEqual(launch.call_count, 1)
+            self.assertEqual(page.directory, self.result_folder)
+
+            self.select_run_target(page, "local").confirm.click()
+            second = page.directory
+            self.assertEqual(second.parent, self.result_folder)
+            self.assertEqual(launch.call_args.args[1].parent, second)
+            page.advance()
+            self.assertTrue((second / "matrix.csv").is_file())
+            self.assertTrue((second / REPORT_NAME).is_file())
+            self.assertEqual(first_report.read_bytes(), original)
             self.assertEqual(picker.call_count, 4)
 
         folders = self.preferences.value(ANALYSIS_RESULTS_FOLDERS, [], type=list)
         history = discover_results(root, root / "DoEResults", analysis_folders=map(Path, folders))
         self.assertEqual({item.path for item in history if item.path.name == REPORT_NAME},
-                         {self.result_folder / REPORT_NAME, second / REPORT_NAME})
+                         {first_report, second / REPORT_NAME})
 
     def test_run_dialog_selects_target_for_the_matrix(self):
         page = self.page()
