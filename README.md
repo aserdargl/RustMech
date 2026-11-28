@@ -42,6 +42,13 @@ yazılır. Sonuçlar ekranında bir mekanik koşuyu seçerek **DataSheet** ve
 ve eski koşular için de Excel dosyası oluşturabilir. CarbonPlot sekmesinden
 kuvvet–yer değiştirme ve gerilme–gerinim eğrilerini inceleyebilirsiniz.
 
+Çekme ve basma eğrileri, yatay ekseni kesin artıyorsa, ilk ve son çözüm
+noktası dahil 100 eşit aralıklı noktaya doğrusal interpolasyonla örneklenir.
+Bu veriler Excel ve DataSheet'te ayrı tablolar olarak yer alır. CarbonPlot'ta
+**Ham noktalar** ve **Örneklenmiş (100 nokta)** arasında geçiş yapabilirsiniz.
+Eski bir Excel raporu varsa **Excel dosyasını aç** düğmesi örnekleri içeren
+`Sonuclar_100_Nokta.xlsx` kopyasını oluşturur.
+
 Datenburg ile dağıtılan `carbonplot_native` ABI 1 wheel paketini RustMech'in
 Python ortamına `python -m pip install <wheel-dosyası>` ile kurduğunuzda
 CarbonPlot eksen motoru kullanılır. Uygulama, bu bağımlılığın bulunmadığı

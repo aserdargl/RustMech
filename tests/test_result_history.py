@@ -1,10 +1,13 @@
 import json
 import os
 
+import pytest
+from openpyxl import Workbook, load_workbook
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
+from mechanical_result_report import read_mechanical_report
 from result_history import ResultHistoryDialog, SavedResult, discover_results
 from ui_copy import install_copy_support
 
@@ -61,11 +64,17 @@ def test_mechanical_result_tabs_use_selected_saved_run(tmp_path, monkeypatch):
     graphs = tmp_path / "04_Graphs"
     graphs.mkdir()
     (graphs / "force_displacement.csv").write_text(
-        "Time,Actuator_travel_mm,Force_N,Gauge_extension_mm\n0,0,0,0\n1,0.4,20,0.2\n", encoding="utf-8")
+        "Time,Actuator_travel_mm,Force_N,Gauge_extension_mm\n0,0,0,0\n0.3,0.12,15,0.05\n1,0.4,20,0.2\n",
+        encoding="utf-8")
     (graphs / "stress_strain.csv").write_text(
         "Engineering_strain,Nominal_tensile_stress_MPa\n0,0\n0.01,5\n", encoding="utf-8")
     mechanical = SavedResult(tmp_path, "Tension test", "Mechanic", 20)
     other = SavedResult(tmp_path / "flow", "Flow", "Flow (CFD)", 30)
+    old_path = tmp_path / "Sonuclar.xlsx"
+    workbook = Workbook()
+    workbook.active["A1"] = "User notes"
+    workbook.save(old_path)
+    original_excel = old_path.read_bytes()
     opened = []
     monkeypatch.setattr("mechanical_result_tabs.QDesktopServices.openUrl",
                         lambda url: opened.append(url.toLocalFile()) or True)
@@ -95,15 +104,30 @@ def test_mechanical_result_tabs_use_selected_saved_run(tmp_path, monkeypatch):
         assert dialog.tabs.currentWidget() is dialog.datasheet
         dialog.datasheet.sheet.setCurrentIndex(1)
         model = dialog.datasheet.table.model()
-        assert model.index(1, 2).data() == "20"
+        assert model.rowCount() == 3
+        assert model.index(1, 2).data() == "15"
+        dialog.datasheet.sheet.setCurrentIndex(3)
+        assert dialog.datasheet.table.model().rowCount() == 100
         dialog.datasheet.excel.click()
-        assert opened == [str(tmp_path / "Sonuclar.xlsx").replace("\\", "/")]
-        assert (tmp_path / "Sonuclar.xlsx").is_file()
+        sampled_workbook = tmp_path / "Sonuclar_100_Nokta.xlsx"
+        assert opened == [sampled_workbook.as_posix()]
+        assert old_path.read_bytes() == original_excel
+        with sampled_workbook.open("rb") as stream:
+            exported = load_workbook(stream, read_only=True)
+            assert exported["Kuvvet-Yer Değ. (100 Nokta)"].max_row == 101
+            exported.close()
 
         click_tab(2)
         assert dialog.tabs.currentWidget() is dialog.carbonplot
-        assert list(dialog.carbonplot.axis.lines[0].get_xdata()) == [0.0, 0.2]
+        assert list(dialog.carbonplot.axis.lines[0].get_xdata()) == [0.0, 0.05, 0.2]
+        dialog.carbonplot.point_source.setCurrentIndex(1)
+        sampled = dialog.carbonplot.axis.lines[0]
+        assert len(sampled.get_xdata()) == 100
+        assert sampled.get_xdata()[33] == pytest.approx(0.2 / 3)
+        assert sampled.get_ydata()[33] == pytest.approx(15 + 5 / 9)
         dialog.carbonplot.series.setCurrentIndex(1)
+        assert len(dialog.carbonplot.axis.lines[0].get_ydata()) == 100
+        dialog.carbonplot.point_source.setCurrentIndex(0)
         assert list(dialog.carbonplot.axis.lines[0].get_ydata()) == [0.0, 5.0]
         click_tab(0)
         click_run_name(0)
@@ -117,3 +141,13 @@ def test_mechanical_result_tabs_use_selected_saved_run(tmp_path, monkeypatch):
         if not copying_was_installed:
             app.removeEventFilter(app._rustmech_copy_support)
             del app._rustmech_copy_support
+
+
+@pytest.mark.parametrize("strain", ["0", "-0.1"])
+def test_sampled_series_leaves_non_increasing_raw_axis_intact(tmp_path, strain):
+    (tmp_path / "stress_strain.csv").write_text(
+        f"Engineering_strain,Nominal_tensile_stress_MPa\n0,0\n{strain},5\n0.1,8\n", encoding="utf-8")
+    _, curves = read_mechanical_report(tmp_path)
+    curve, = curves
+    assert len(curve.sheet.rows) == 3
+    assert curve.sampled is None

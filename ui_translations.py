@@ -666,6 +666,11 @@ Open Excel workbook|Excel dosyasını aç
 No saved curves for this run.|Bu koşu için kayıtlı eğri yok.
 Force–displacement|Kuvvet–yer değiştirme
 Stress–strain|Gerilme–gerinim
+Force–displ. (100 pts)|Kuvvet–yer değ. (100 nokta)
+Stress–strain (100 pts)|Gerilme–gerinim (100 nokta)
+Raw points|Ham noktalar
+Sampled (100 points)|Örneklenmiş (100 nokta)
+Curve points|Eğri noktaları
 Compressive strain|Basma gerinimi
 Nominal stress (MPa)|Nominal gerilme (MPa)
 Gauge extension (mm)|Ölçü boyu uzaması (mm)

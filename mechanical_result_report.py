@@ -7,10 +7,19 @@ import math
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from xml.etree import ElementTree
+from zipfile import BadZipFile, ZipFile
+
+import numpy as np
 
 
 WORKBOOK_NAME = "Sonuclar.xlsx"
+SAMPLED_WORKBOOK_NAME = "Sonuclar_100_Nokta.xlsx"
 COMPLETED_STATUSES = ("completed", "completed_with_force_balance_warning")
+SAMPLED_SHEETS = {
+    "Force–displacement": ("Force–displ. (100 pts)", "Kuvvet-Yer Değ. (100 Nokta)"),
+    "Stress–strain": ("Stress–strain (100 pts)", "Gerilme-Gerinim (100 Nokta)"),
+}
 
 
 @dataclass(frozen=True)
@@ -28,6 +37,26 @@ class ResultCurve:
     sheet: ResultSheet
     x: int
     y: int
+    sampled: ResultSheet | None = None
+
+
+def _sample_curve(sheet, x, y):
+    headers = (sheet.headers[x], sheet.headers[y])
+    if any("flexural" in header.lower() or header == "Midspan_deflection_mm" for header in headers):
+        return None
+    points = tuple((row[x], row[y]) for row in sheet.rows)
+    if len(points) < 2 or any(not isinstance(value, (int, float)) for point in points for value in point):
+        return None
+    source_x, source_y = zip(*points)
+    # A reversing or repeated X does not define a single-valued curve to interpolate.
+    if any(b <= a for a, b in zip(source_x, source_x[1:])):
+        return None
+    sampled_x = np.linspace(source_x[0], source_x[-1], 100)
+    if np.any(np.diff(sampled_x) <= 0):
+        return None
+    sampled_y = np.interp(sampled_x, source_x, source_y)
+    name, excel_name = SAMPLED_SHEETS[sheet.name]
+    return ResultSheet(name, excel_name, headers, tuple(zip(sampled_x.tolist(), sampled_y.tolist())))
 
 
 def _table(name, excel_name, values):
@@ -107,11 +136,12 @@ def read_mechanical_report(folder, summary=None):
         sheets.append(force)
         x, y = _force_displacement_columns(force.headers)
         if x is not None and y is not None:
-            curves.append(ResultCurve(force.name, force.excel_name, force, x, y))
+            curves.append(ResultCurve(force.name, force.excel_name, force, x, y, _sample_curve(force, x, y)))
     if stress:
         sheets.append(stress)
         if len(stress.headers) == 2:
-            curves.append(ResultCurve(stress.name, stress.excel_name, stress, 0, 1))
+            curves.append(ResultCurve(stress.name, stress.excel_name, stress, 0, 1, _sample_curve(stress, 0, 1)))
+    sheets.extend(curve.sampled for curve in curves if curve.sampled is not None)
     return sheets, curves
 
 
@@ -123,13 +153,13 @@ def _excel_value(value):
     return value
 
 
-def write_mechanical_workbook(folder, summary=None):
+def write_mechanical_workbook(folder, summary=None, *, filename=WORKBOOK_NAME):
     """Write the report atomically so a failed export leaves the previous file intact."""
     from xlsxwriter import Workbook
 
     folder = Path(folder)
     sheets, curves = read_mechanical_report(folder, summary)
-    target = folder / WORKBOOK_NAME
+    target = folder / filename
     with TemporaryDirectory(prefix=".rustmech-report-", dir=folder) as temporary:
         staged = Path(temporary) / WORKBOOK_NAME
         with Workbook(staged, {"strings_to_formulas": False, "strings_to_urls": False,
@@ -171,15 +201,34 @@ def write_mechanical_workbook(folder, summary=None):
     return target
 
 
-def publish_mechanical_workbook(folder, summary=None):
+def publish_mechanical_workbook(folder, summary=None, *, filename=WORKBOOK_NAME):
     """Keep solver results available if optional workbook publication fails."""
     try:
         from xlsxwriter.exceptions import XlsxWriterException
 
         try:
-            return write_mechanical_workbook(folder, summary)
+            return write_mechanical_workbook(folder, summary, filename=filename)
         except (OSError, ValueError, csv.Error, XlsxWriterException) as error:
             logging.getLogger(__name__).warning("Excel report for %s could not be written: %s", folder, error)
     except ImportError as error:
         logging.getLogger(__name__).warning("Excel report for %s could not be written: %s", folder, error)
     return None
+
+
+def workbook_for_result(folder, sheets):
+    """Open current reports directly and give legacy workbooks a separate sampled copy."""
+    path = folder / WORKBOOK_NAME
+    if not path.is_file():
+        return publish_mechanical_workbook(folder)
+    expected = {sheet.excel_name for sheet in sheets}.intersection(name for _, name in SAMPLED_SHEETS.values())
+    if not expected:
+        return path
+    try:
+        with ZipFile(path) as archive:
+            manifest = ElementTree.fromstring(archive.read("xl/workbook.xml"))
+        if expected <= {sheet.get("name") for sheet in manifest.findall("{*}sheets/{*}sheet")}:
+            return path
+    except (OSError, BadZipFile, KeyError, ElementTree.ParseError):
+        pass
+    sampled = folder / SAMPLED_WORKBOOK_NAME
+    return sampled if sampled.is_file() else publish_mechanical_workbook(folder, filename=sampled.name)

@@ -3,14 +3,14 @@
 import json
 from numbers import Real
 
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt, QUrl
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, QSignalBlocker, Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QHBoxLayout, QHeaderView, QLabel, QMessageBox, QPushButton,
     QStackedWidget, QTableView, QVBoxLayout, QWidget,
 )
 
-from mechanical_result_report import WORKBOOK_NAME, axis_label, publish_mechanical_workbook
+from mechanical_result_report import WORKBOOK_NAME, axis_label, workbook_for_result
 from studio_style import CONTROL_HEIGHT, CompactComboBox
 from ui_copy import configure_copying
 from ui_language import translate
@@ -76,10 +76,13 @@ class ResultDataSheet(QWidget):
 
     def load(self, folder, sheets):
         self.folder = folder
+        self.sheets = sheets
         self.sheet.blockSignals(True)
         self.sheet.clear()
         for sheet in sheets:
             self.sheet.addItem(sheet.name, sheet)
+        width = max((self.sheet.fontMetrics().horizontalAdvance(translate(sheet.name)) for sheet in sheets), default=0)
+        self.sheet.setFixedWidth(min(200, max(100, width + 30)))
         self.sheet.blockSignals(False)
         self._show_sheet(self.sheet.currentIndex())
 
@@ -91,12 +94,12 @@ class ResultDataSheet(QWidget):
             previous.deleteLater()
 
     def _open_workbook(self):
-        path = self.folder / WORKBOOK_NAME
-        if path.is_file() or publish_mechanical_workbook(self.folder) is not None:
-            if QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.absolute()))):
-                return
+        path = workbook_for_result(self.folder, self.sheets)
+        if path is not None and QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.absolute()))):
+            return
         QMessageBox.warning(self, translate("Results"),
-                            translate("Cannot open saved result: {path}").format(path=path))
+                            translate("Cannot open saved result: {path}").format(
+                                path=path or self.folder / WORKBOOK_NAME))
 
 
 def _apply_carbonplot_axes(axis, x, y):
@@ -125,6 +128,15 @@ class ResultCarbonPlot(QWidget):
         self.series.setAccessibleName("CarbonPlot")
         self.series.currentIndexChanged.connect(self._draw)
         controls.addWidget(self.series)
+        self.point_source = CompactComboBox()
+        self.point_source.setAccessibleName("Curve points")
+        point_sources = ("Raw points", "Sampled (100 points)")
+        self.point_source.addItems(point_sources)
+        width = max(self.point_source.fontMetrics().horizontalAdvance(translate(label)) for label in point_sources)
+        self.point_source.setFixedWidth(min(200, max(100, width + 30)))
+        self.point_source.setEnabled(False)
+        self.point_source.currentIndexChanged.connect(self._draw)
+        controls.addWidget(self.point_source)
         controls.addStretch()
         layout.addLayout(controls)
         self.pages = QStackedWidget()
@@ -135,13 +147,13 @@ class ResultCarbonPlot(QWidget):
         self.canvas = None
 
     def load(self, curves):
-        self.series.blockSignals(True)
-        self.series.clear()
-        for curve in curves:
-            self.series.addItem(curve.name, curve)
-        self.series.setEnabled(bool(curves))
-        self.series.blockSignals(False)
-        self._draw(self.series.currentIndex())
+        with QSignalBlocker(self.series), QSignalBlocker(self.point_source):
+            self.series.clear()
+            for curve in curves:
+                self.series.addItem(curve.name, curve)
+            self.series.setEnabled(bool(curves))
+            self.point_source.setCurrentIndex(0)
+        self._draw()
 
     def _create_plot(self):
         from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
@@ -162,20 +174,27 @@ class ResultCarbonPlot(QWidget):
         layout.addWidget(self.canvas, 1)
         self.pages.addWidget(page)
 
-    def _draw(self, index):
-        curve = self.series.itemData(index)
+    def _draw(self):
+        curve = self.series.currentData()
+        sampled = curve.sampled if curve is not None else None
+        self.point_source.setEnabled(sampled is not None)
+        if sampled is None:
+            with QSignalBlocker(self.point_source):
+                self.point_source.setCurrentIndex(0)
         if curve is None:
             self.pages.setCurrentIndex(0)
             return
         if self.canvas is None:
             self._create_plot()
-        x, y = zip(*((row[curve.x], row[curve.y]) for row in curve.sheet.rows))
+        sheet, x_column, y_column = (sampled, 0, 1) if self.point_source.currentIndex() == 1 else (
+            curve.sheet, curve.x, curve.y)
+        x, y = zip(*((row[x_column], row[y_column]) for row in sheet.rows))
         self.axis.clear()
         self.axis.plot([value if isinstance(value, Real) else float("nan") for value in x],
                        [value if isinstance(value, Real) else float("nan") for value in y],
                        color="#247FA6", marker=".", linewidth=1.5)
-        self.axis.set_xlabel(translate(axis_label(curve.sheet.headers[curve.x])))
-        self.axis.set_ylabel(translate(axis_label(curve.sheet.headers[curve.y])))
+        self.axis.set_xlabel(translate(axis_label(sheet.headers[x_column])))
+        self.axis.set_ylabel(translate(axis_label(sheet.headers[y_column])))
         self.axis.grid(alpha=0.25)
         points = [(a, b) for a, b in zip(x, y) if isinstance(a, Real) and isinstance(b, Real)]
         if points:

@@ -151,10 +151,17 @@ def test_local_analysis_reports_supplied_mesh(monkeypatch, tmp_path, error, imba
         workbook = load_workbook(folder / WORKBOOK_NAME)
         try:
             assert workbook.sheetnames == [
-                "Özet", "Analiz Ayarları", "Kuvvet-Yer Değiştirme", "Gerilme-Gerinim", "Grafikler",
+                "Özet", "Analiz Ayarları", "Kuvvet-Yer Değiştirme", "Gerilme-Gerinim",
+                "Kuvvet-Yer Değ. (100 Nokta)", "Gerilme-Gerinim (100 Nokta)", "Grafikler",
             ]
             assert workbook["Özet"]["B3"].value == status
             assert workbook["Kuvvet-Yer Değiştirme"]["C3"].value == 2.0
+            sampled = list(workbook["Kuvvet-Yer Değ. (100 Nokta)"].values)[1:]
+            x, y = np.asarray(sampled).T
+            np.testing.assert_allclose(x, np.linspace(0, settings.compression, 100))
+            np.testing.assert_allclose(y, np.linspace(0, 2.0, 100))
+            assert workbook["Gerilme-Gerinim"].max_row == 3
+            assert workbook["Gerilme-Gerinim (100 Nokta)"].max_row == 101
             charts = workbook["Grafikler"]._charts
             assert len(charts) == 2
             assert charts[0].series[0].xVal.numRef.f.endswith("$B$2:$B$3")
