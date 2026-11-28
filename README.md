@@ -562,7 +562,7 @@ izlenebilir. İlk sürüm DAMASK 3.1.0 ile doğrulandı.
    `results/FFT_DAMASK_*/` klasörünü açar. Klasörde CSV, girdi özeti, DAMASK
    çıktıları ve her yüklemenin yakınsama kaydı bulunur.
 
-TRUBA çalışma ortamı DAMASK'ı bulamazsa FFT sekmesi açıkken TRUBA panelinde
+TRUBA çalışma ortamı DAMASK'ı bulamazsa FFT sekmesi açıkken **Resources…** penceresinde
 **Prepare remote runtime** kullanın. Uygulamaya ait özel ortam, DAMASK Grid'i
 [conda-forge](https://github.com/conda-forge/damask-feedstock) üzerinden kurar.
 İş, TRUBA iş listesinden izlenir ve sonuç matrisi tamamlandığında otomatik
@@ -636,19 +636,19 @@ lisansı gerekmez.
 
 ## İsteğe bağlı TRUBA hesaplama modu
 
-TRUBA panelindeki **Run mesh generation, convergence and analyses on TRUBA**
-seçeneği, ağır sayısal işleri SLURM hesaplama düğümlerine yönlendirir. Bilgisayar
-yalnız ayarları, iş durumunu ve indirilen VTK/CSV verilerinin yerel görüntüsünü
-yönetir. Bu seçenek **her uygulama açılışında kapalıdır**. Paneli açmak veya
-SSH bağlantısını kurmak hesaplama modunu ya da bir analizi kendiliğinden başlatmaz.
+Çalıştırma hedefinden **TRUBA**'yı seçerek ağır sayısal işleri SLURM hesaplama
+düğümlerine yönlendirebilirsiniz. Bilgisayar ayarları, iş durumunu ve indirilen
+VTK/CSV verilerinin yerel görüntüsünü yönetir. Her uygulama açılışında
+çalıştırma hedefi **Local** olarak başlar.
 Mesh Convergence ekranındaki **Run on TRUBA** kutusu aynı hesaplama modunu
 değiştirir. TRUBA'da çalıştırmak için kaynak oturumunun hazır olması gerekir.
 TRUBA için çözücü değişirse yakınsama çalışması ana ekrandaki o çözücünün
 profilini kullanır ve başlangıçtaki yükleme hedefi ile adım ayarlarını korur.
 
-1. `.\Run-RustMech.ps1` ile kaynak sürümünü açın. **TRUBA** düğmesinden kendi
-   hesabınızla Connect yapın; mevcut kayıtlı WinSCP TRUBA oturumu da kullanılabilir.
-2. Uzak çalışma seçeneklerinde kuyruk, hesap, süre, bellek ve CPU sayısını girin.
+1. `.\Run-RustMech.ps1` ile kaynak sürümünü açın. **HPC** düğmesiyle TRUBA Desktop'ın
+   bağlantı ayarlarını açıp kendi hesabınızla ARF'ye bağlanın.
+2. Çalıştırma hedefinden **TRUBA**'yı seçin. **Resources…** penceresinde kuyruk,
+   hesap, süre, bellek ve CPU sayısını girin.
    Python modülü, ayrı çalışma ortamının Python yolu ve OpenCFD modülü kullanıcıya
    özel saklanır. Varsayılan OpenCFD modül adı geçmiş kurulumla uyumludur;
    gerçekten yüklenebildiği ayrıca doğrulanır.
@@ -1390,8 +1390,9 @@ projenin tüm dosyaları RustMech konumundadır. PyCharm için RustMech klasör�
 
 ### TRUBA süreli kaynak oturumu
 
-TRUBA panelinde bağlantıyı kurun, kuyruk (Partition), hesap, CPU, bellek ve
-Wall time değerlerini belirleyip **Allocate resources** düğmesine basın.
+TRUBA Desktop'ta ARF bağlantısını açın. RustMech'te çalıştırma hedefinden
+**TRUBA**'yı seçip **Resources…** penceresini açın. Kuyruk (Partition), hesap,
+CPU, bellek ve Wall time değerlerini belirleyip **Allocate resources** düğmesine basın.
 Yeni oturumların varsayılan süresi `04:00:00` (dört saat), kuyruk seçimi **Auto**
 olur. Kaydedilmiş kuyruk seçimi ve etkin tahsisin süre sınırı korunur.
 Auto, hamsi/barbun/orfoz CPU kuyruklarını gerçek iş oluşturmayan

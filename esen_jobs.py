@@ -23,6 +23,7 @@ from truba_credentials import state_directory
 from truba_jobs import SAFE_NAME, validated_remote_path, write_record
 from truba_remote import RemoteContext, RemoteTransport, safe_extract
 from truba_resources import BASELINES, candidates, fetch_catalog
+from truba_shared_session import DISCONNECTED_MESSAGE
 
 
 DEFAULT_PARTITION = "barbun"
@@ -316,7 +317,7 @@ def run_md_locally(directory, record, package, work, selection, executable):
 
 def remote_location(directory, record, auth):
     if not auth or not SAFE_NAME.fullmatch(auth.username) or auth.username in (".", ".."):
-        raise ValueError("Connect through RustMech's TRUBA button first.")
+        raise ValueError(DISCONNECTED_MESSAGE)
     if record.get("username", auth.username) != auth.username:
         raise ValueError("Connect using the TRUBA account that submitted this job.")
     transport = RemoteTransport(RemoteContext(transport="ssh"), auth)

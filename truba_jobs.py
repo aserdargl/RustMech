@@ -156,7 +156,7 @@ class WinSCPJobs:
     def __init__(self, site=""):
         executable = winscp_executable()
         if not executable:
-            raise RuntimeError("WinSCP is not installed. Connect through the RustMech TRUBA panel instead.")
+            raise RuntimeError(f"WinSCP is not installed. {DISCONNECTED_MESSAGE}")
         sites = saved_winscp_sites()
         selected = [item for item in sites if item[0] == site] if site else sites
         if len(selected) != 1:
