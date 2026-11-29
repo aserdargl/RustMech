@@ -8,12 +8,14 @@ import uuid
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from analysis_process import AnalysisProcess
 from flow_analysis import FlowSettings,execute_flow_case,stop_flow_case,_wsl
-from model import ROOT,Settings
+from model import Settings
+from tools.project_test_storage import scratch_directory_name, verification_root
 
 
 def main():
     thermal = "--thermal" in sys.argv
-    directory = ROOT/"build"/(("thermal-cancel-" if thermal else "flow-cancel-")+uuid.uuid4().hex[:8])
+    run_name = ("thermal-cancel-" if thermal else "flow-cancel-")+uuid.uuid4().hex[:8]
+    directory = verification_root()/scratch_directory_name(run_name)
     flow = FlowSettings(cells_across=16,iterations=20000,turbulence="kOmegaSST",inlet_speed=.1)
     log_name = "log.simpleFoam"
     if thermal:

@@ -1,9 +1,11 @@
 """Exercise the real UI/process/solver path and save a reviewable screenshot."""
+from contextlib import nullcontext
 from pathlib import Path
 import json
 import sys
 import tempfile
 import time
+from uuid import uuid4
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from PySide6.QtCore import QPoint, QSettings, QTimer
@@ -13,12 +15,21 @@ from unittest.mock import patch
 from model import ROOT,Settings
 from nonlinear_compression import RustMechDialog
 from solver_profiles import SolverProfileStore
+from tools.project_test_storage import LEGACY_OUTPUT_ROOT, scratch_directory_name, verification_root
 from window_state import WindowStateStore
 
 
 def main():
     app = QApplication.instance() or QApplication([])
-    temp = tempfile.TemporaryDirectory()
+    output = ROOT/"design"/"cylindrical-flow"
+    temp_options = {}
+    choose_folder = nullcontext()
+    if sys.platform == "win32":
+        output = verification_root()/scratch_directory_name("cylindrical-flow-ui-"+uuid4().hex[:8])
+        choose_folder = patch("flow_workspace.choose_analysis_results_folder",return_value=output/"solver_x")
+        temp_options = {"dir":output,"suffix":"_x"}
+    output.mkdir(parents=True,exist_ok=True)
+    temp = tempfile.TemporaryDirectory(**temp_options)
     preferences = QSettings(str(Path(temp.name)/"settings.ini"),QSettings.Format.IniFormat)
     app._rustmech_window_state = WindowStateStore(app,preferences)
     with patch.object(RustMechDialog,"start_preview",lambda self:None):
@@ -29,8 +40,6 @@ def main():
     flow.controls["cells_across"].setValue(12)
     flow.controls["iterations"].setValue(500)
     flow.empty.setChecked(True)
-    output = ROOT/"design"/"cylindrical-flow"
-    output.mkdir(parents=True,exist_ok=True)
     start = time.monotonic()
     report = {"passed":False}
     code = 1
@@ -53,8 +62,9 @@ def main():
                     app.processEvents()
                     if "Cannot render" in flow.status.text(): raise RuntimeError(flow.status.text())
                 # Also inspect a TPMS case when available from pipeline verification.
-                candidates = sorted((ROOT/"build").glob("flow-validation-*/tpms24/flow_result.vtu"),key=lambda p:p.stat().st_mtime)
-                if candidates: flow.load_directory(candidates[-1].parent)
+                candidates = list(verification_root().glob(f"flow-validation-*/{scratch_directory_name('tpms24')}/flow_result.vtu"))
+                candidates.extend(LEGACY_OUTPUT_ROOT.glob("flow-validation-*/tpms24/flow_result.vtu"))
+                if candidates: flow.load_directory(max(candidates,key=lambda p:p.stat().st_mtime).parent)
                 flow.view.setCurrentIndex(2)
                 flow.plotter.view_yz()
                 flow.plotter.reset_camera()
@@ -80,7 +90,8 @@ def main():
     timer = QTimer()
     timer.setInterval(200)
     timer.timeout.connect(inspect)
-    flow.buttons[1].click()
+    with choose_folder:
+        flow.buttons[1].click()
     timer.start()
     app.exec()
     temp.cleanup()

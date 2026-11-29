@@ -8,12 +8,13 @@ from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from flow_analysis import FlowSettings, execute_flow_case
-from model import ROOT, Settings
+from model import Settings
 from thermal_analysis import ThermalSettings, execute_thermal_case
+from tools.project_test_storage import scratch_directory_name, verification_root
 
 
 def main():
-    root = ROOT/"build"/("channel-validation-"+uuid4().hex[:8])
+    root = verification_root()/scratch_directory_name("channel-validation-"+uuid4().hex[:8])
     root.mkdir(parents=True)
     spec = Settings(size=2, cell_size=1, compression=.1)
     base = FlowSettings(channel_shape="rectangular", width_mm=2, height_mm=2,
@@ -28,11 +29,11 @@ def main():
         surface.save(path)
         settings = replace(spec,size=size,imported_geometry_path=str(path),imported_geometry_role="general")
         flow = replace(base,empty_pipe=False,cells_across=12,inlet_length_mm=1,outlet_length_mm=1)
-        cfd = execute_flow_case(settings,flow,root/"imported-flow")
+        cfd = execute_flow_case(settings,flow,root/scratch_directory_name("imported-flow"))
         print(f"imported flow: {cfd['status']}",flush=True)
         thermal = ThermalSettings(inlet_temperature_c=40,initial_water_c=40,initial_solid_c=40,
                                    duration_s=.05,time_step_s=.01,output_interval_s=.05)
-        cht = execute_thermal_case(settings,flow,thermal,root/"imported-cht")
+        cht = execute_thermal_case(settings,flow,thermal,root/scratch_directory_name("imported-cht"))
         error = max(abs(row[key]-40) for row in cht["history"] for key in
                     ("water_min_C","water_max_C","tpms_min_C","tpms_max_C"))
         report.update(cases={"flow":cfd,"cht":cht},checks={"flow_converged":cfd["status"]=="converged",
@@ -46,7 +47,7 @@ def main():
     # Fully developed rectangular-duct Fourier series (square in these cases).
     correction = 1-192/math.pi**5*sum(math.tanh(n*math.pi/2)/n**5 for n in range(1,400,2))
     for count in (8,16):
-        summary = execute_flow_case(spec, replace(base, cells_across=count), root/f"square{count}")
+        summary = execute_flow_case(spec, replace(base, cells_across=count), root/scratch_directory_name(f"square{count}"))
         length = (summary["specimen_pressure_planes_mm"][1]-summary["specimen_pressure_planes_mm"][0])*.001
         expected = 12*base.dynamic_viscosity*base.inlet_speed*length/(.002**2*correction)
         error = abs(summary["pressure_drop_specimen_Pa"]/expected-1)
@@ -61,7 +62,7 @@ def main():
         settings = replace(spec, structure_family=family, structure_name=name, solid_fraction=15)
         flow = replace(base, channel_shape=shape, empty_pipe=False, cells_across=12,
                        inlet_length_mm=1, outlet_length_mm=1)
-        summary = execute_thermal_case(settings, flow, thermal, root/case)
+        summary = execute_thermal_case(settings, flow, thermal, root/scratch_directory_name(case))
         error = max(abs(row[key]-40) for row in summary["history"] for key in
                     ("water_min_C", "water_max_C", "tpms_min_C", "tpms_max_C"))
         report["cases"][case] = {"summary": summary, "equilibrium_max_error_C": error}

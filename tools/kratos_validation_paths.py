@@ -3,15 +3,13 @@
 from pathlib import Path
 import sys
 
-
-WINDOWS_TEST_ROOT = Path("C:/test/test_rustmech")
-LEGACY_OUTPUT_ROOT = Path(__file__).resolve().parents[1] / "build"
+from tools.project_test_storage import LEGACY_OUTPUT_ROOT, WINDOWS_TEST_ROOT, scratch_directory_name
 
 
 def verification_path(name: str, *, directory: bool = False) -> Path:
     if sys.platform == "win32":
         root = WINDOWS_TEST_ROOT / "temp_test_x"
-        return root / (f"{name}_x" if directory else name)
+        return root / (scratch_directory_name(name) if directory else name)
     return LEGACY_OUTPUT_ROOT / name
 
 

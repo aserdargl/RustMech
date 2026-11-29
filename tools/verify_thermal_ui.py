@@ -1,4 +1,5 @@
 """Run a real transient CHT job through the GUI and verify physical-time playback."""
+from contextlib import nullcontext
 import json
 import multiprocessing
 from pathlib import Path
@@ -6,6 +7,7 @@ import sys
 import tempfile
 import time
 from unittest.mock import patch
+from uuid import uuid4
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from PySide6.QtCore import QPoint,QSettings,QTimer
@@ -14,12 +16,21 @@ from PySide6.QtWidgets import QApplication
 from model import ROOT,Settings
 from nonlinear_compression import RustMechDialog
 from solver_profiles import SolverProfileStore
+from tools.project_test_storage import scratch_directory_name, verification_root
 from window_state import WindowStateStore
 
 
 def main():
     app = QApplication.instance() or QApplication([])
-    temp = tempfile.TemporaryDirectory()
+    output = ROOT/"design"/"transient-thermal"
+    temp_options = {}
+    choose_folder = nullcontext()
+    if sys.platform == "win32":
+        output = verification_root()/scratch_directory_name("transient-thermal-ui-"+uuid4().hex[:8])
+        choose_folder = patch("thermal_workspace.choose_analysis_results_folder",return_value=output/"solver_x")
+        temp_options = {"dir":output,"suffix":"_x"}
+    output.mkdir(parents=True,exist_ok=True)
+    temp = tempfile.TemporaryDirectory(**temp_options)
     preferences = QSettings(str(Path(temp.name)/"settings.ini"),QSettings.Format.IniFormat)
     app._rustmech_window_state = WindowStateStore(app,preferences)
     with patch.object(RustMechDialog,"start_preview",lambda self:None):
@@ -29,8 +40,6 @@ def main():
     workspace = dialog.thermal_workspace
     for key,value in dict(cells_across=12,inlet_length_mm=1,outlet_length_mm=1).items(): workspace.controls[key].setValue(value)
     for key,value in dict(duration_s=.3,time_step_s=.01,output_interval_s=.03).items(): workspace.thermal_controls[key].setValue(value)
-    output = ROOT/"design"/"transient-thermal"
-    output.mkdir(parents=True,exist_ok=True)
     report = dict(passed=False)
     start,code = time.monotonic(),1
 
@@ -78,7 +87,8 @@ def main():
     timer = QTimer()
     timer.setInterval(250)
     timer.timeout.connect(inspect)
-    workspace.buttons[1].click()
+    with choose_folder:
+        workspace.buttons[1].click()
     timer.start()
     app.exec()
     temp.cleanup()

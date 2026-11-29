@@ -7,19 +7,20 @@ import uuid
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from flow_analysis import FlowSettings
-from model import ROOT,Settings
+from model import Settings
 from thermal_analysis import ThermalSettings,execute_thermal_case
+from tools.project_test_storage import scratch_directory_name, verification_root
 
 
 def main():
-    directory = ROOT/"build"/("thermal-validation-"+uuid.uuid4().hex[:8])
+    directory = verification_root()/scratch_directory_name("thermal-validation-"+uuid.uuid4().hex[:8])
     directory.mkdir(parents=True)
     flow = FlowSettings(cells_across=12,inlet_length_mm=1,outlet_length_mm=1)
     thermal = ThermalSettings(duration_s=.5,time_step_s=.01,output_interval_s=.05)
     results = {}
     for name,settings in (("equilibrium",replace(thermal,inlet_temperature_c=40,initial_water_c=40,initial_solid_c=40,duration_s=.1)),
                           ("heating",thermal),("half_time_step",replace(thermal,time_step_s=.005))):
-        results[name] = execute_thermal_case(Settings(),flow,settings,directory/name)
+        results[name] = execute_thermal_case(Settings(),flow,settings,directory/scratch_directory_name(name))
     equilibrium = results["equilibrium"]["history"]
     heating = results["heating"]["history"]
     fine = results["half_time_step"]["history"][-1]
