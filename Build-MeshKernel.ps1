@@ -3,7 +3,11 @@ param([switch]$Check)
 $ErrorActionPreference = 'Stop'
 $manifest = Join-Path $PSScriptRoot 'native\mesh_kernel\Cargo.toml'
 if ($Check) {
-    & cargo test --manifest-path $manifest
+    $testTarget = @()
+    if ($env:OS -eq 'Windows_NT' -and -not ($env:CARGO_TARGET_DIR -or $env:CARGO_BUILD_TARGET_DIR)) {
+        $testTarget = @('--target-dir', 'C:\test\test_rustmech\temp_test_x\cargo_mesh_kernel_x')
+    }
+    & cargo test --manifest-path $manifest @testTarget
     if ($LASTEXITCODE -ne 0) { throw 'Rust mesh tests failed.' }
 }
 & cargo build --release --manifest-path $manifest
