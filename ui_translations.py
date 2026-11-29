@@ -162,6 +162,8 @@ LAMMPS Potential Files|LAMMPS Potansiyel Dosyaları
 NIST Potentials By Element System|Element Sistemine Göre NIST Potansiyelleri
 LAMMPS MEAM File Guide|LAMMPS MEAM Dosya Kılavuzu
 MEAM Element Order|MEAM Element Sırası
+Drag or use the arrow keys to change the MEAM element order.|MEAM element sırasını değiştirmek için düğmeleri sürükleyin veya ok tuşlarını kullanın.
+Check that the MEAM order includes each alloy element with a distinct symbol.|MEAM sırasında her alaşım elementinin farklı bir simgeyle yer aldığını kontrol edin.
 Example: Hf Nb Ta Ti Zr|Örnek Hf Nb Ta Ti Zr
 Enter the element order used by indices in the MEAM parameter file.|MEAM parametre dosyasındaki indekslerin izlediği element sırasını yazın.
 Browse|Gözat

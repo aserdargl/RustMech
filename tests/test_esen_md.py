@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
-from PySide6.QtCore import QLocale, QObject, QPoint, QSettings, Qt, QTimer, Signal
+from PySide6.QtCore import QLocale, QObject, QPoint, QPointF, QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QContextMenuEvent, QTransform
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QCheckBox, QDialog, QLabel, QPushButton, QScrollArea, QSplitter, QWidget
@@ -297,8 +297,8 @@ def test_md_plan_library_reopens_generated_and_added_packages(tmp_path):
             assert sections.widget(0).geometry().bottom() < sections.widget(1).y()
             assert first.md_prepare.text() == "Prepare Package"
             assert first.md_prepare.property("primary") is True
-            assert first.md_prepare.geometry().top() > first.md_form.geometry().bottom()
-            assert first.md_prepare.geometry().right() == first.md_form.geometry().right()
+            page = first.tabs.widget(0)
+            assert first.md_prepare.geometry().bottomRight() == page.rect().bottomRight() - QPoint(8, 8)
             divider = first.md_elements.findChild(QWidget, "mdCompositionDivider")
             table = first.md_elements.findChild(QWidget, "mdPeriodicTable")
             composition_row = next(iter(first.md_elements.rows.values()))[0]
@@ -382,7 +382,7 @@ def test_alloy_elements_fill_columns_of_three_and_show_read_only_total():
         elements.close()
 
 
-def test_prepare_button_follows_package_settings_splitter(tmp_path):
+def test_prepare_button_stays_at_bottom_right_when_settings_splitter_moves(tmp_path):
     app = QApplication.instance() or QApplication([])
     preferences = QSettings(str(tmp_path / "qt.ini"), QSettings.Format.IniFormat)
     with patch("esen_workspace.QSettings", return_value=preferences):
@@ -392,13 +392,7 @@ def test_prepare_button_follows_package_settings_splitter(tmp_path):
         workspace.show()
         app.processEvents()
         sections = workspace.findChild(QSplitter, "esenMdSettingsAndResults")
-        settings_panel = sections.widget(0)
-
-        def button_gap():
-            crystal = workspace.md_crystal
-            bottom = crystal.mapTo(settings_panel, QPoint(0, crystal.height())).y()
-            top = workspace.md_prepare.mapTo(settings_panel, QPoint()).y()
-            return top - bottom
+        page = workspace.tabs.widget(0)
 
         for crystal, status in (("single", ""), ("poly", "First line\nSecond line")):
             workspace.md_crystal.setCurrentIndex(workspace.md_crystal.findData(crystal))
@@ -406,15 +400,58 @@ def test_prepare_button_follows_package_settings_splitter(tmp_path):
             app.processEvents()
             minimum, maximum = sections.getRange(1)
             assert maximum > minimum
-            sections.moveSplitter(maximum, 1)
-            app.processEvents()
-            assert button_gap() > 1
-            sections.moveSplitter(minimum, 1)
-            app.processEvents()
-            assert button_gap() == 1
+            for position in (maximum, minimum):
+                sections.moveSplitter(position, 1)
+                app.processEvents()
+                assert workspace.md_prepare.geometry().bottomRight() == page.rect().bottomRight() - QPoint(8, 8)
     finally:
         workspace.close()
         workspace.dispose()
+
+
+def test_meam_order_follows_selection_and_persists_drag_and_keyboard_order(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    preferences = QSettings(str(tmp_path / "qt.ini"), QSettings.Format.IniFormat)
+    project = tmp_path / "project"
+    project.mkdir()
+    with patch("esen_workspace.QSettings", return_value=preferences):
+        workspace = EsenWorkspace(None, history=tmp_path / "jobs")
+    try:
+        assert workspace._open_md_project(project)
+        workspace.show()
+        for symbol in tuple(workspace.md_elements.rows):
+            workspace.md_elements.cells[symbol][0].click()
+        for symbol in ("Ni", "Cr", "Fe"):
+            workspace.md_elements.cells[symbol][0].click()
+        app.processEvents()
+        order = workspace.md_order
+        assert order.preview.text() == "Ni-Cr-Fe"
+        assert all(button.width() == button.height() for button in order.buttons.values())
+        source = order.buttons["Fe"]
+        target = order.buttons["Ni"]
+        drop = SimpleNamespace(source=lambda: source,
+                               position=lambda: QPointF(target.geometry().center()),
+                               acceptProposedAction=lambda: None)
+        order.dropEvent(drop)
+        assert order.preview.text() == "Fe-Ni-Cr"
+        QTest.keyClick(order.buttons["Cr"], Qt.Key.Key_Left)
+        assert order.preview.text() == "Fe-Cr-Ni"
+        workspace.md_elements.cells["Cr"][0].click()
+        assert order.preview.text() == "Fe-Ni"
+        workspace.md_elements.cells["Cr"][0].click()
+        assert order.preview.text() == "Fe-Ni-Cr"
+        workspace.close()
+        assert load_md_project(project).order == "Fe Ni Cr"
+    finally:
+        workspace.dispose()
+
+    with patch("esen_workspace.QSettings", return_value=preferences):
+        restored = EsenWorkspace(None, history=tmp_path / "jobs")
+    try:
+        assert tuple(restored.md_elements.rows) == ("Ni", "Fe", "Cr")
+        assert restored.md_order.preview.text() == "Fe-Ni-Cr"
+    finally:
+        restored.dispose()
 
 
 def test_periodic_table_click_toggles_element_and_restores_its_last_share(tmp_path):

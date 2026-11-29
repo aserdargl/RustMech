@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from app_settings import PERIODIC_TABLE_FAMILY_COLORS, periodic_table_font_size, show_application_settings
-from esen_elements import AlloyElements
+from esen_elements import AlloyElements, MeamElementOrder
 import esen_jobs as jobs
 import esen_md as md
 import esen_md_suite as md_suite
@@ -53,6 +53,7 @@ QFrame[esenCard="sourceCollapsed"] { background: #DCEBFA; border: 1px solid #B9C
 #esenFieldLabel { color: #475569; font-size: 11px; }
 #esenWorkspace QPushButton { padding: 0 7px; }
 #esenWorkspace QPushButton#mdFileIcon { padding: 0; }
+#meamOrderButton { padding: 0; }
 #mdCompositionDivider { background: #D5DBE2; border: none; }
 #mdPeriodicTable QToolButton { padding: 0; min-height: -1px; max-height: -1px; }
 #mdPeriodicTable QToolButton[elementFamily]::menu-indicator { image: none; width: 0; height: 0; }
@@ -375,7 +376,7 @@ class EsenWorkspace(QDialog):
             self._open_md_project(Path(saved_folder))
         self.md_elements.changed.connect(self._schedule_md_project_save)
         self.md_crystal.currentIndexChanged.connect(self._schedule_md_project_save)
-        self.md_order.textChanged.connect(self._schedule_md_project_save)
+        self.md_order.textChanged.connect(self._save_md_order)
         for field in self._md_project_number_fields():
             field.valueChanged.connect(self._schedule_md_project_save)
 
@@ -414,11 +415,16 @@ class EsenWorkspace(QDialog):
             QMessageBox.warning(self, "HPC", translate(str(error)))
 
     def _build_md(self):
-        page = QScrollArea()
-        page.setFrameShape(QFrame.Shape.NoFrame)
-        page.setWidgetResizable(True)
+        page = QWidget()
+        page_layout = QVBoxLayout(page)
+        page_layout.setContentsMargins(0, 0, 0, 0)
+        page_layout.setSpacing(0)
+        scroll = QScrollArea()
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidgetResizable(True)
+        page_layout.addWidget(scroll, 1)
         columns = QWidget()
-        page.setWidget(columns)
+        scroll.setWidget(columns)
         outer = QHBoxLayout(columns)
         outer.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
         outer.setContentsMargins(8, 8, 8, 8)
@@ -453,11 +459,8 @@ class EsenWorkspace(QDialog):
         form = QFormLayout(self.md_form)
         form.setContentsMargins(0, 0, 0, 0)
         configure_form(form)
-        controls = QVBoxLayout()
-        controls.setSpacing(1)
-        controls.addWidget(self.md_form)
-        controls.addStretch()
-        settings_layout.addLayout(controls, 1)
+        settings_layout.addWidget(self.md_form)
+        settings_layout.addStretch()
         sections.addWidget(inputs)
 
         numbers = QHBoxLayout()
@@ -554,22 +557,28 @@ class EsenWorkspace(QDialog):
             file_rows.addWidget(pick, row, 2, Qt.AlignmentFlag.AlignLeft)
             file_rows.addWidget(sources, row, 3, Qt.AlignmentFlag.AlignLeft)
 
-        self.md_order = QLineEdit(str(self.preferences.value("esen/md/order", "")))
-        self.md_order.setPlaceholderText("Example: Hf Nb Ta Ti Zr")
-        self.md_order.setToolTip("Enter the element order used by indices in the MEAM parameter file.")
-        file_rows.addWidget(self._form_label("MEAM Element Order", self.md_order), 3, 0)
-        file_rows.addWidget(self.md_order, 3, 1)
+        self.md_order = MeamElementOrder()
+        self.md_order.setAccessibleName("MEAM Element Order")
+        order_label = QLabel("MEAM Element Order")
+        order_label.setObjectName("esenFieldLabel")
+        file_rows.addWidget(order_label, 3, 0, Qt.AlignmentFlag.AlignTop)
+        file_rows.addWidget(self.md_order, 3, 1, 1, 4)
+        self.md_order.setText(self.preferences.value("esen/md/order", "", type=str))
+        self._sync_md_order()
+        self.md_elements.selection_changed.connect(self._sync_md_order)
         self.md_crystal = compact_combo((("BCC Single Crystal", "single"), ("BCC Polycrystal", "poly")))
         self._form_row(form, "Crystal Type", self.md_crystal)
 
         self.md_elements.changed.connect(self._md_preview)
         for stepper in self._md_project_number_fields():
             stepper.editingFinished.connect(self._md_preview)
-        self.md_order.editingFinished.connect(self._save_md_order)
-
         self.md_prepare = command("Prepare Package", self._start_md, role="esenPrepare")
         self.md_prepare.setProperty("primary", True)
-        controls.addWidget(self.md_prepare, alignment=Qt.AlignmentFlag.AlignRight)
+        footer = QHBoxLayout()
+        footer.setContentsMargins(8, 0, 8, 8)
+        footer.addStretch()
+        footer.addWidget(self.md_prepare)
+        page_layout.addLayout(footer)
 
         card, layout = panel("Model Preview", paper=True, header_action=self.md_preview_button)
         self.md_note = QLabel()
@@ -1005,7 +1014,6 @@ class EsenWorkspace(QDialog):
         self._set_md_meam_file("parameters", downloaded.parameters)
         self._set_md_meam_aliases(downloaded.aliases)
         self.md_order.setText(" ".join(downloaded.order))
-        self._save_md_order()
         self._schedule_md_project_save()
         self.md_note.setText(translate("MEAM files saved in {path}").format(path=downloaded.library.parent))
 
@@ -1172,15 +1180,14 @@ class EsenWorkspace(QDialog):
         if filename:
             self.md_prepared = None
             self._set_md_meam_file(key, filename)
-            self._set_md_meam_aliases({})
-            self.md_order.clear()
+            self._set_md_meam_aliases({}, preserve_indices=False)
             try:
-                self.md_order.setText(md.documented_meam_order(Path(self.md_library.text()),
-                                                              Path(self.md_parameters.text())))
+                order = md.documented_meam_order(Path(self.md_library.text()), Path(self.md_parameters.text()))
+                if order:
+                    self.md_order.setText(order)
                 self.md_note.clear()
             except OSError as error:
                 self.md_note.setText(str(error))
-            self._save_md_order()
             self._schedule_md_project_save()
 
     def _set_md_meam_file(self, key, path):
@@ -1190,12 +1197,20 @@ class EsenWorkspace(QDialog):
         field.setToolTip(filename)
         self._save_md_draft_setting(key, filename)
 
-    def _set_md_meam_aliases(self, aliases):
+    def _set_md_meam_aliases(self, aliases, *, preserve_indices=True):
         self.md_aliases = aliases
+        self._sync_md_order(preserve_indices=preserve_indices)
         self._save_md_draft_setting("meamAliases", aliases)
 
-    def _save_md_order(self):
-        self._save_md_draft_setting("order", self.md_order.text())
+    def _sync_md_order(self, *, preserve_indices=True):
+        self.md_order.set_elements(
+            self.md_elements.rows, self.md_aliases,
+            preserve_indices=preserve_indices and bool(self.md_library.text() and self.md_parameters.text()),
+        )
+
+    def _save_md_order(self, order):
+        self._save_md_draft_setting("order", order)
+        self._schedule_md_project_save()
 
     def _save_md_draft_setting(self, key, value):
         if self.md_project_folder is None:

@@ -3,14 +3,15 @@
 from decimal import Decimal
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QAction, QIcon, QValidator
+from PySide6.QtCore import QMimeData, QSize, Qt, Signal
+from PySide6.QtGui import QAction, QDrag, QIcon, QValidator
 from PySide6.QtWidgets import (
-    QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
+    QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
+    QSizePolicy, QToolButton, QVBoxLayout, QWidget,
 )
 
 from app_settings import PERIODIC_TABLE_DEFAULT_FONT_SIZE, PERIODIC_TABLE_FAMILY_COLORS
-from studio_style import CONTROL_HEIGHT, CompactDoubleSpinBox, stepper_with_unit
+from studio_style import ActionFlowLayout, CONTROL_HEIGHT, CompactDoubleSpinBox, stepper_with_unit
 
 
 # A dot reserves an empty group. Lanthanides and actinides are shown below.
@@ -57,6 +58,157 @@ def _element_family(period, group, symbol):
     return {0: "Alkali metals", 1: "Alkaline earth metals", 16: "Halogens", 17: "Noble gases"}.get(
         group, "d-block metals" if 2 <= group <= 11 else "Other metals",
     )
+
+
+class MeamOrderButton(QToolButton):
+    move_requested = Signal(int)
+
+    def __init__(self, symbol):
+        super().__init__()
+        self.setObjectName("meamOrderButton")
+        self.setProperty("preserveLabelText", True)
+        self.setText(symbol)
+        self.setAccessibleName(symbol)
+        self.setToolTip("Drag or use the arrow keys to change the MEAM element order.")
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
+        self.setFixedSize(CONTROL_HEIGHT, CONTROL_HEIGHT)
+        self._press = None
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._press = event.position().toPoint()
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        position = event.position().toPoint()
+        if (self._press is not None and event.buttons() & Qt.MouseButton.LeftButton
+                and (position - self._press).manhattanLength() >= QApplication.startDragDistance()):
+            drag = QDrag(self)
+            mime = QMimeData()
+            mime.setData("application/x-rustmech-meam-element", self.text().encode("ascii"))
+            drag.setMimeData(mime)
+            drag.setPixmap(self.grab())
+            drag.setHotSpot(self._press)
+            self._press = None
+            self.setDown(False)
+            drag.exec(Qt.DropAction.MoveAction)
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        self._press = None
+        super().mouseReleaseEvent(event)
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right):
+            self.move_requested.emit(-1 if event.key() == Qt.Key.Key_Left else 1)
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+
+class MeamElementOrder(QWidget):
+    textChanged = Signal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setAcceptDrops(True)
+        self._tokens = {}
+        self._order = []
+        self.buttons = {}
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(2)
+        self._tiles = ActionFlowLayout()
+        layout.addLayout(self._tiles)
+        self.preview = QLabel()
+        self.preview.setObjectName("esenFieldLabel")
+        self.preview.setWordWrap(True)
+        self.preview.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.preview.setProperty("preserveLabelText", True)
+        layout.addWidget(self.preview)
+
+    def text(self):
+        return " ".join(self._order)
+
+    def setText(self, text):
+        self._set_order(text.replace(",", " ").split())
+
+    def set_elements(self, elements, aliases, *, preserve_indices=False):
+        tokens = {symbol: aliases.get(symbol, symbol) for symbol in elements}
+        replacements = {token: tokens[symbol] for symbol, token in self._tokens.items() if symbol in tokens}
+        order = (replacements.get(token, token) for token in self._order)
+        self._tokens = tokens
+        if not preserve_indices:
+            order = (token for token in order if token in tokens.values())
+        self._set_order(order)
+
+    def _set_order(self, tokens):
+        previous = self.text()
+        self._order = list(dict.fromkeys((*tokens, *self._tokens.values())))
+        symbols = {token: symbol for symbol, token in self._tokens.items()}
+        visible = [symbols[token] for token in self._order if token in symbols]
+        visible.extend(symbol for symbol in self._tokens if symbol not in visible)
+        if visible != self._visible_order():
+            self._show_buttons(visible)
+        self.preview.setVisible(bool(visible))
+        self.preview.setText("-".join(visible))
+        self.preview.setToolTip(self.text())
+        if self.text() != previous:
+            self.textChanged.emit(self.text())
+
+    def _show_buttons(self, symbols):
+        while self._tiles.count():
+            self._tiles.takeAt(0)
+        for symbol in tuple(self.buttons):
+            if symbol not in symbols:
+                button = self.buttons.pop(symbol)
+                button.hide()
+                button.deleteLater()
+        for symbol in symbols:
+            button = self.buttons.get(symbol)
+            if button is None:
+                button = MeamOrderButton(symbol)
+                button.move_requested.connect(lambda offset, key=symbol: self._move(key, offset))
+                self.buttons[symbol] = button
+            self._tiles.addWidget(button)
+        for first, second in zip(symbols, symbols[1:]):
+            QWidget.setTabOrder(self.buttons[first], self.buttons[second])
+
+    def _visible_order(self):
+        return [self._tiles.itemAt(index).widget().text() for index in range(self._tiles.count())]
+
+    def _move(self, symbol, offset):
+        visible = self._visible_order()
+        source = visible.index(symbol)
+        self._move_to(visible, source, source + offset)
+
+    def _move_to(self, visible, source, target):
+        if source == target or not 0 <= target < len(visible):
+            return
+        visible.insert(target, visible.pop(source))
+        selected = set(self._tokens.values())
+        reordered = iter(dict.fromkeys(self._tokens[symbol] for symbol in visible))
+        self._set_order(next(reordered) if token in selected else token for token in self._order)
+
+    def dragEnterEvent(self, event):
+        if event.source() in self.buttons.values():
+            event.acceptProposedAction()
+
+    def dragMoveEvent(self, event):
+        if event.source() in self.buttons.values():
+            event.acceptProposedAction()
+
+    def dropEvent(self, event):
+        source = event.source()
+        if source not in self.buttons.values():
+            return
+        target = self.childAt(event.position().toPoint())
+        if target in self.buttons.values():
+            visible = self._visible_order()
+            self._move_to(visible, visible.index(source.text()), visible.index(target.text()))
+            event.acceptProposedAction()
 
 
 class AlloyElements(QWidget):

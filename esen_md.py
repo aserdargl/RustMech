@@ -141,7 +141,7 @@ def meam_order(text, elements):
     order = tuple(text.replace(",", " ").split())
     if (any(not MEAM_SYMBOL.fullmatch(element) for element in order)
             or len(set(order)) != len(order) or not set(elements).issubset(order)):
-        raise ValueError("MEAM parametre sırasını yazın ve alaşımdaki tüm elementleri ekleyin.")
+        raise ValueError("Check that the MEAM order includes each alloy element with a distinct symbol.")
     return order
 
 
