@@ -53,8 +53,9 @@ QFrame[esenCard="sourceCollapsed"] { background: #DCEBFA; border: 1px solid #B9C
 #esenFieldLabel { color: #475569; font-size: 11px; }
 #esenWorkspace QPushButton { padding: 0 7px; }
 #esenWorkspace QPushButton#mdFileIcon { padding: 0; }
-#meamOrderButton { padding: 0; }
-#mdCompositionDivider { background: #D5DBE2; border: none; }
+QToolButton#meamOrderButton { padding: 0; }
+QToolButton#meamOrderButton::menu-indicator { image: none; width: 0; height: 0; }
+#mdCompositionDivider, #mdSettingsDivider { background: #D5DBE2; border: none; }
 #mdPeriodicTable QToolButton { padding: 0; min-height: -1px; max-height: -1px; }
 #mdPeriodicTable QToolButton[elementFamily]::menu-indicator { image: none; width: 0; height: 0; }
 #mdPeriodicTable QToolButton[elementFamily]:checked { background: #1E40AF; color: #FFFFFF; border-color: #1E3A8A; }
@@ -464,13 +465,18 @@ class EsenWorkspace(QDialog):
         sections.addWidget(inputs)
 
         numbers = QHBoxLayout()
-        numbers.setSpacing(10)
+        numbers.setSpacing(6)
         box_form = QFormLayout()
         self.md_model_form = QFormLayout()
         for column in (box_form, self.md_model_form):
             configure_form(column)
             column.setHorizontalSpacing(2)
-            numbers.addLayout(column)
+        column_divider = QFrame()
+        column_divider.setObjectName("mdSettingsDivider")
+        column_divider.setFixedWidth(1)
+        numbers.addLayout(box_form)
+        numbers.addWidget(column_divider)
+        numbers.addLayout(self.md_model_form)
         numbers.addStretch()
         form.addRow(numbers)
 
@@ -507,6 +513,11 @@ class EsenWorkspace(QDialog):
         self.md_seed.setRange(1, 900_000_000)
         self.md_seed.setValue(DEFAULT_MD_PROJECT.seed)
         self._md_number_row(self.md_model_form, "Seed", "Random Seed", self.md_seed)
+
+        settings_divider = QFrame()
+        settings_divider.setObjectName("mdSettingsDivider")
+        settings_divider.setFixedHeight(1)
+        form.addRow(settings_divider)
 
         file_rows = QGridLayout()
         file_rows.setHorizontalSpacing(form.horizontalSpacing())
@@ -1441,7 +1452,8 @@ class EsenWorkspace(QDialog):
 
     def _md_number_row(self, form, short_name, name, field, unit=""):
         label = self._form_label(short_name, field)
-        label.setFixedHeight(CONTROL_HEIGHT)
+        label.setFixedSize(52, CONTROL_HEIGHT)
+        label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         label.setToolTip(name)
         field.lineEdit().setAccessibleName(name)
         form.addRow(label, stepper_with_unit(field, unit) if unit else field)
