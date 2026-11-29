@@ -14,8 +14,12 @@ if sys.platform != "win32":
 @pytest.hookimpl(tryfirst=True)
 def pytest_configure(config):
     if os.name == "nt":
-        os.environ.setdefault("PYTEST_DEBUG_TEMPROOT", str(WINDOWS_TEST_SCRATCH))
-        config.inicfg.setdefault("cache_dir", str(WINDOWS_TEST_SCRATCH / "pytest_cache_x"))
+        pytest_temp = WINDOWS_TEST_SCRATCH / "pytest_temp_x"
+        pytest_temp.mkdir(parents=True, exist_ok=True)
+        if not os.environ.get("PYTEST_DEBUG_TEMPROOT"):
+            os.environ["PYTEST_DEBUG_TEMPROOT"] = str(pytest_temp)
+        if config.pluginmanager.hasplugin("cacheprovider"):
+            config.inicfg.setdefault("cache_dir", str(WINDOWS_TEST_SCRATCH / "pytest_cache_x"))
 
 
 @pytest.fixture(scope="module", autouse=True)
