@@ -1061,9 +1061,9 @@ ok simgeleri de eklenir.
 
 İlk görsel referans `design/precision-light/`, güncel kompakt ekran görüntüleri
 `design/compact-datenburg/` içindedir. Etkileşim kontrolünü
-`python tools/verify_precision_light.py --output design/compact-datenburg`
-ile çalıştırabilirsiniz. Bu kontrol
-ANSYS veya başka bir çözücü başlatmaz.
+`python tools/verify_precision_light.py` ile çalıştırın. Windows'ta yeni
+görüntüler `C:/test/test_rustmech/temp_test_x` altındaki `precision-light-…_x`
+klasörüne yazılır. Bu kontrol çözücü başlatmadan arayüzü doğrular.
 
 ## Otomatik referans geometri
 

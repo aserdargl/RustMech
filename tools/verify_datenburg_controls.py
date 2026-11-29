@@ -8,8 +8,11 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from tools.project_test_storage import scratch_directory_name, verification_root
 
 
 def render(reference, output):
@@ -69,6 +72,7 @@ def render(reference, output):
     panel.setFocus(Qt.FocusReason.OtherFocusReason)
     app.processEvents()
     output.mkdir(parents=True, exist_ok=True)
+    print(f"Verification output directory {output}", file=sys.stderr)
     panel.grab().save(str(output / "normal.png"))
     diagnostics = []
     for widget in widgets:
@@ -105,24 +109,32 @@ def render(reference, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--render", choices=("reference", "port"))
-    parser.add_argument("--output", type=Path, default=ROOT / "design" / "datenburg-exact")
+    parser.add_argument("--output", type=Path)
     parser.add_argument("--reference-root", type=Path, default=ROOT.parent / "Datenburg")
     args = parser.parse_args()
+    output = args.output
+    if output is None:
+        if sys.platform == "win32":
+            output = verification_root() / scratch_directory_name(f"datenburg-controls-{uuid4().hex[:8]}")
+        else:
+            output = ROOT / "design" / "datenburg-exact"
     if args.render:
         if args.render == "reference":
             sys.path.insert(0, str(args.reference_root))
-        render(args.render == "reference", args.output)
+        render(args.render == "reference", output)
         return
-    args.output.mkdir(parents=True, exist_ok=True)
+    output.mkdir(parents=True, exist_ok=True)
+    variants = {mode: output / (scratch_directory_name(mode) if args.output is None else mode)
+                for mode in ("reference", "port")}
     for mode, executable in (("reference", args.reference_root / ".venv" / "Scripts" / "python.exe"),
                              ("port", Path(sys.executable))):
         subprocess.run([str(executable), str(Path(__file__).resolve()), "--render", mode,
-                        "--output", str(args.output / mode), "--reference-root", str(args.reference_root)], check=True)
+                        "--output", str(variants[mode]), "--reference-root", str(args.reference_root)], check=True)
     from PIL import Image, ImageChops
     report = {}
     for name in ("normal", "stepper-0", "stepper-1", "dropdown", "button", "popup", "disabled"):
-        original = Image.open(args.output / "reference" / f"{name}.png").convert("RGB")
-        port = Image.open(args.output / "port" / f"{name}.png").convert("RGB")
+        original = Image.open(variants["reference"] / f"{name}.png").convert("RGB")
+        port = Image.open(variants["port"] / f"{name}.png").convert("RGB")
         same_size = original.size == port.size
         bounds = ImageChops.difference(original, port).getbbox() if same_size else None
         report[name] = dict(reference_size=original.size, port_size=port.size,
@@ -130,8 +142,8 @@ def main():
         comparison = Image.new("RGB", (original.width + port.width + 12, max(original.height, port.height)), "#F3F3F3")
         comparison.paste(original, (0, 0))
         comparison.paste(port, (original.width + 12, 0))
-        comparison.save(args.output / f"comparison-{name}.png")
-    (args.output / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+        comparison.save(output / f"comparison-{name}.png")
+    (output / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report, indent=2))
     if not all(item["identical"] for item in report.values()):
         raise SystemExit("Datenburg control comparison failed; inspect report.json and comparison images.")

@@ -7,9 +7,11 @@ import multiprocessing
 import sys
 import time
 from pathlib import Path
+from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from tools.project_test_storage import scratch_directory_name, verification_root
 
 
 def main() -> int:
@@ -22,9 +24,16 @@ def main() -> int:
     from model import Settings
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", default="design/precision-light")
-    output = ROOT / parser.parse_args().output
+    parser.add_argument("--output", type=Path)
+    output = parser.parse_args().output
+    if output is None:
+        if sys.platform == "win32":
+            output = verification_root() / scratch_directory_name(f"precision-light-{uuid4().hex[:8]}")
+        else:
+            output = ROOT / "design" / "precision-light"
+    output = ROOT / output
     output.mkdir(parents=True, exist_ok=True)
+    print(f"Verification output directory {output}", file=sys.stderr)
     app = QApplication.instance() or QApplication([])
     from window_state import WindowStateStore
     # Verification must not overwrite the user's saved desktop preferences.
