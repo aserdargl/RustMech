@@ -1,5 +1,6 @@
 """RustMech's TRUBA session and analysis file synchronization window."""
 
+from datetime import datetime
 from pathlib import Path, PurePosixPath
 import posixpath
 from stat import S_ISDIR, S_ISLNK
@@ -492,7 +493,7 @@ class TrubaSyncWindow(QDialog):
         splitter.addWidget(columns)
         jobs = QGroupBox("RustMech analyses")
         jobs_layout = QVBoxLayout(jobs)
-        self.job_table = QTableWidget(0, 4)
+        self.job_table = QTableWidget(0, 5)
         self.job_table.verticalHeader().hide()
         self.job_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.job_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
@@ -502,6 +503,7 @@ class TrubaSyncWindow(QDialog):
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
         self.job_table.currentCellChanged.connect(lambda row, *_: self._select(row))
         self.job_table.cellActivated.connect(lambda row, _column: self._select(row, reset_folders=True))
         jobs_layout.addWidget(self.job_table)
@@ -572,7 +574,8 @@ class TrubaSyncWindow(QDialog):
     def _language_changed(self, *_):
         self.language_manager.localize_tree(self)
         self.job_table.setHorizontalHeaderLabels([translate(title) for title in
-                                                  ("Analysis code", "Slurm job ID", "Analysis", "Status")])
+                                                  ("Analysis code", "Slurm job ID", "Analysis", "Status", "Date / Time")])
+        self.job_table.horizontalHeaderItem(4).setToolTip(translate("Date modified"))
         self.remote.retranslate_status()
         self.folder_dialog.view.retranslate_status()
         _style_dialog_buttons(self.folder_dialog.actions)
@@ -619,21 +622,24 @@ class TrubaSyncWindow(QDialog):
     def refresh(self):
         records = unfinished_records(self.session.state_dir, include_background_history=True,
                                      include_analysis_history=True)
-        records = [(path, record) for path, record in records
+        records = [(path, record, self._modified(path)) for path, record in records
                    if isinstance(record.get("local_directory"), str) and record["local_directory"]
                    and record.get("kind") != "rustmech_session"]
-        records.sort(key=lambda item: self._modified(item[0]), reverse=True)
+        records.sort(key=lambda item: item[2], reverse=True)
         if records == self.records:
             return
-        current = next((row for row, (path, _) in enumerate(records) if path == self.selected),
+        current = next((row for row, (path, _, _) in enumerate(records) if path == self.selected),
                        0 if records else -1)
         self.records = records
         self.job_table.blockSignals(True)
         try:
             self.job_table.setRowCount(len(records))
-            for row, (path, record) in enumerate(records):
+            for row, (_, record, modified) in enumerate(records):
+                date = "—"
+                if modified:
+                    date = datetime.fromtimestamp(modified // 1_000_000_000).strftime("%Y-%m-%d %H:%M:%S")
                 values = (analysis_code(record) or "—", str(record.get("job_id") or "—"),
-                          job_description(record), str(record.get("state") or "—"))
+                          job_description(record), str(record.get("state") or "—"), date)
                 for column, value in enumerate(values):
                     item = QTableWidgetItem(value)
                     item.setToolTip(value)
@@ -652,7 +658,7 @@ class TrubaSyncWindow(QDialog):
             return 0
 
     def _select(self, row, *, reload=False, reset_folders=False):
-        selection = self.records[row] if 0 <= row < len(self.records) else (None, {})
+        selection = self.records[row][:2] if 0 <= row < len(self.records) else (None, {})
         if reset_folders or selection[0] != self.selected:
             self.input_folder = self.output_folder = ""
             self.remote_folder = None

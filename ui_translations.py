@@ -989,6 +989,7 @@ Loading TRUBA files…|TRUBA dosyaları yükleniyor…
 Enter a TRUBA folder path.|TRUBA klasör yolunu girin.
 Folder is empty.|Klasör boş.
 RustMech analyses|RustMech analizleri
+Date / Time|Tarih / Saat
 Track jobs in TRUBA WORKS.|İşleri TRUBA’nın WORKS sekmesinden takip edin.
 Connect in TRUBA.|TRUBA’da bağlanın.
 Connect with this job's account in TRUBA.|TRUBA’da bu işin hesabıyla bağlanın.

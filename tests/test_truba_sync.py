@@ -1,4 +1,6 @@
+from datetime import datetime
 import json
+import os
 from pathlib import Path
 from stat import S_IFDIR, S_IFREG
 from types import SimpleNamespace
@@ -94,10 +96,17 @@ def test_activating_the_selected_analysis_reopens_its_three_folders(sync_window,
     record = dict(host=HOST, username="tester", operation="mechanical", state="downloaded",
                   local_directory=str(run), remote_directory=remote)
     registry.write_text(json.dumps(record), encoding="utf-8")
+    modified = datetime(2025, 1, 2, 3, 4, 5).timestamp()
+    os.utime(registry, (modified, modified))
     with patch.object(window.remote, "show_folder") as show_remote:
         window.session._status_changed(DesktopStatus(DesktopSession("tester", 10000, "a" * 64)))
         window.refresh()
         assert window.job_table.currentRow() == 0
+        assert window.job_table.horizontalHeaderItem(4).text() == "Date / Time"
+        assert window.job_table.item(0, 4).text() == "2025-01-02 03:04:05"
+        os.utime(registry, (modified, modified + 1))
+        window.refresh()
+        assert window.job_table.item(0, 4).text() == "2025-01-02 03:04:06"
         window._apply_local_path("input_folder", window.input_path, str(tmp_path))
         window._apply_local_path("output_folder", window.output_path, str(tmp_path))
         window._set_remote_folder(remote + "/output")
