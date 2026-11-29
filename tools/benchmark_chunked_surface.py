@@ -6,7 +6,6 @@ from pathlib import Path
 import statistics
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
 from threading import Event, Thread
 from time import perf_counter
 
@@ -18,6 +17,7 @@ import psutil
 import chunked_surface
 from mesh_engine import geometry_threshold, make_surface
 from model import Settings
+from tools.project_test_storage import verification_root, verification_temporary_directory
 
 
 def worker(args):
@@ -95,7 +95,7 @@ def main():
     parser.add_argument('--name', default='Gyroid')
     parser.add_argument('--mode', choices=['single', 'chunked', 'chunked_no_reuse'])
     parser.add_argument('--surface')
-    parser.add_argument('--output', default='chunked_surface_benchmark.json')
+    parser.add_argument('--output', type=Path)
     parser.add_argument('--unaligned', action='store_true')
     args = parser.parse_args()
     if args.repeats < 1:
@@ -103,11 +103,16 @@ def main():
     if args.mode:
         worker(args)
         return 0
+    output = args.output
+    if output is None:
+        output = Path('chunked_surface_benchmark.json')
+        if sys.platform == 'win32':
+            output = verification_root() / output
     cases = [('tpms', 'Gyroid', args.size), ('lattice', 'BCC', args.size)]
     if args.unaligned:
         cases.append(('tpms', 'Gyroid', 3.13))
     results = []
-    with TemporaryDirectory(prefix='rustmech-chunk-benchmark-') as directory:
+    with verification_temporary_directory(prefix='rustmech-chunk-benchmark-') as directory:
         for family, name, size in cases:
             modes, paths = {}, {}
             for mode in ('single', 'chunked_no_reuse', 'chunked'):
@@ -126,7 +131,7 @@ def main():
                           speedup=modes['single']['median_seconds']/modes['chunked']['median_seconds'],
                           periodic_template_speedup=modes['chunked_no_reuse']['median_seconds']/modes['chunked']['median_seconds'])
             results.append(result)
-            Path(args.output).write_text(json.dumps(dict(repeats=args.repeats, cases=results,
+            output.write_text(json.dumps(dict(repeats=args.repeats, cases=results,
                 scope='Independent warm processes; no rendering/solver; sampled surface distance; RSS sampled every 10 ms',
                 passed=all(row['accuracy']['passed'] for row in results)), indent=2) + '\n', encoding='utf-8')
             print(f"Accuracy passed={check['passed']}; total speedup={result['speedup']:.2f}x; template reuse={result['periodic_template_speedup']:.2f}x", flush=True)

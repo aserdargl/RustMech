@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 
 
 WINDOWS_TEST_ROOT = Path("C:/test/test_rustmech")
@@ -14,3 +15,11 @@ def verification_root() -> Path:
 
 def scratch_directory_name(name: str) -> str:
     return f"{name}_x" if sys.platform == "win32" and not name.endswith("_x") else name
+
+
+def verification_temporary_directory(*, prefix: str | None = None) -> TemporaryDirectory:
+    if sys.platform != "win32":
+        return TemporaryDirectory(prefix=prefix)
+    root = verification_root()
+    root.mkdir(parents=True, exist_ok=True)
+    return TemporaryDirectory(prefix=prefix, dir=root, suffix="_x")

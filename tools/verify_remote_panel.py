@@ -2,7 +2,6 @@
 import json
 from pathlib import Path
 import sys
-import tempfile
 from unittest.mock import MagicMock,patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
@@ -11,12 +10,13 @@ from PySide6.QtWidgets import QApplication,QScrollArea,QWidget
 from model import ROOT,Settings
 from nonlinear_compression import RustMechDialog
 from solver_profiles import SolverProfileStore
+from tools.project_test_storage import verification_root, verification_temporary_directory
 from window_state import WindowStateStore
 
 
 def main():
     app=QApplication.instance() or QApplication([])
-    temporary=tempfile.TemporaryDirectory()
+    temporary=verification_temporary_directory(prefix="remote-panel-") if sys.platform=="win32" else verification_temporary_directory()
     preferences=QSettings(str(Path(temporary.name)/"ui.ini"),QSettings.Format.IniFormat)
     app._rustmech_window_state=WindowStateStore(app,preferences)
     with patch.object(RustMechDialog,"start_preview",lambda self:None),patch("nonlinear_compression.create_preview_viewport",side_effect=lambda parent,**kwargs:MagicMock(interactor=QWidget(parent))):
@@ -26,6 +26,8 @@ def main():
     panel.resize(720,790)
     panel.show()
     output=ROOT/"design/truba-remote"
+    if sys.platform=="win32":
+        output=verification_root()/"truba-remote-ui_x"
     output.mkdir(parents=True,exist_ok=True)
     status=1
     def inspect():

@@ -384,8 +384,10 @@ Karşılaştırma komutu (bağımsız süreçler, üç tekrar medyanı; çizim/�
 & '..\Gitterburg\.venv\Scripts\python.exe' tools/benchmark_chunked_surface.py --repeats 3 --unaligned
 ```
 
-`chunked_surface_benchmark.json`; tek parça, parçalı ve periyodik şablonları
-kapalı parçalı yolların süre ve tepe RSS belleğini raporlar. Hacim, kapak
+`chunked_surface_benchmark.json` tek parça, parçalı ve periyodik şablonları
+kapalı parçalı yolların süre ve tepe RSS belleğini raporlar. Windows'ta
+varsayılan rapor dizini `C:/test/test_rustmech/temp_test_x`. Başka bir dosyaya
+yazmak için `--output` kullanılır. Hacim, kapak
 alanları, sınırlar, kapalı/manifold yüzey ve her yönde en fazla 4096 köşe için
 yüzeye uzaklık karşılaştırılır. Birim kontrolleri `tests.test_chunked_surface`
 içindedir; ortak sınırlar, iç kapak oluşmaması, rastgele/uyumsuz periyotlar,
@@ -411,9 +413,9 @@ azaldı. Bellek baskısı ve büyük boyutlar otomatik seçimin ana gerekçeleri
 farkı %0,000866, en büyük bağıl kapak alanı farkı %0,000030 ve örneklenen iki
 yönlü yüzey uzaklığı 4,13e-7 mm oldu. Uzaklık kontrolü her yönde en fazla 4096
 köşeyi örnekler; tam Hausdorff hesabı değildir. Ölçümler çizim, süreç açılışı,
-FE hacim ağı üretimi ve çözücü süresini kapsamaz. Ham rapor kökteki
-`chunked_surface_benchmark.json` dosyasındadır; bu ölçüm çıktısı mevcut Git
-politikasına göre ignore edilir, tekrar üretim betiği kaynakta tutulur.
+FE hacim ağı üretimi ve çözücü süresini kapsamaz. 16 Kasım ham raporu yerel
+`C:/test/test_rustmech/test_assets/legacy_validation_archives/chunked_surface_benchmark-20261116.json`
+dosyasında saklanır.
 
 Tekrar üretilebilir karşılaştırma:
 

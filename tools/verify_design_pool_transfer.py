@@ -8,10 +8,10 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from tools.project_test_storage import scratch_directory_name, verification_temporary_directory
 
 SENDER = r'''
 import time
@@ -56,8 +56,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--gitterburg", default=str(ROOT.parent / "Gitterburg"))
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix="rustmech-pool-e2e-") as temporary:
-        environment = dict(os.environ, RUSTMECH_DESIGN_POOL=str(Path(temporary) / "pool"))
+    with verification_temporary_directory(prefix="rustmech-pool-e2e-") as temporary:
+        pool = Path(temporary) / scratch_directory_name("pool")
+        environment = dict(os.environ, RUSTMECH_DESIGN_POOL=str(pool))
         result = subprocess.run([sys.executable, "-c", SENDER], cwd=args.gitterburg,
                                 env=environment, capture_output=True, text=True, timeout=40)
         if result.returncode:
