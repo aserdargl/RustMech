@@ -1358,12 +1358,14 @@ elle seçilir. Eski dosyalardaki özel sayısal değerler otomatik modla ezilmez
 
 Lisanslı küçük blok ve Gyroid kontrolleri için `python tools/verify_loading_contact.py`
 çalıştırılabilir; bu komut gerçek ANSYS çözümleri başlatır ve kayıtlarını
-`design/loading-contact-verification` altında ayrı klasörlerde tutar.
+Windows'ta `C:/test/test_rustmech/temp_test_x/loading-contact-verification_x`
+altındaki ayrı `_x` klasörlerinde tutar. Diğer platformlarda kayıt yolu
+`design/loading-contact-verification` altında açılır.
 
 ```powershell
 python -m unittest discover -s tests -v
-cargo test --manifest-path native/mesh_kernel/Cargo.toml
-cargo clippy --manifest-path native/mesh_kernel/Cargo.toml --all-targets -- -D warnings
+cargo test --manifest-path native/mesh_kernel/Cargo.toml --target-dir C:/test/test_rustmech/temp_test_x/cargo_mesh_kernel_x
+cargo clippy --manifest-path native/mesh_kernel/Cargo.toml --all-targets --target-dir C:/test/test_rustmech/temp_test_x/cargo_mesh_kernel_x -- -D warnings
 python nonlinear_compression.py --offline-test --no-images
 python benchmark_acceleration.py
 python benchmark_preview.py

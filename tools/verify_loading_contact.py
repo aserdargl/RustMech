@@ -1,9 +1,10 @@
 """Small licensed MAPDL checks, isolated from the user's running study."""
 from dataclasses import replace
+from datetime import datetime
 import json
 from pathlib import Path
 import sys
-from datetime import datetime
+from tempfile import mkdtemp
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
@@ -13,11 +14,22 @@ from model import FEMesh, Settings
 from nonlinear_compression import extract_curve, export_graphs
 from mesh_engine import generate_volume_mesh
 from solver_api import AnalysisRequest
+from tools.project_test_storage import scratch_directory_name, verification_root
+
+
+def create_run_directory() -> Path:
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    if sys.platform == "win32":
+        parent = verification_root() / scratch_directory_name("loading-contact-verification")
+        parent.mkdir(parents=True, exist_ok=True)
+        return Path(mkdtemp(prefix=f"{timestamp}-", suffix="_x", dir=parent))
+    root = Path(__file__).resolve().parents[1] / "design" / "loading-contact-verification" / timestamp
+    root.mkdir(parents=True)
+    return root
 
 
 def main():
-    root = Path(__file__).resolve().parents[1] / "design" / "loading-contact-verification" / datetime.now().strftime("%Y%m%d_%H%M%S")
-    root.mkdir(parents=True)
+    root = create_run_directory()
     axes = np.linspace(0, 1, 5)
     grid = pv.StructuredGrid(*np.meshgrid(axes, axes, axes, indexing="ij")).cast_to_unstructured_grid()
     ids = np.arange(1, grid.n_points + 1)
@@ -32,7 +44,7 @@ def main():
     report = []
     for mode in ("displacement", "force"):
         settings = replace(base, loading_mode=mode, applied_force=200.)
-        directory = root / mode
+        directory = root / scratch_directory_name(mode)
         directory.mkdir()
         execution = create_mapdl_backend().solve(AnalysisRequest(settings, mesh, directory))
         if execution.error or execution.results is None:
@@ -51,7 +63,7 @@ def main():
     settings = Settings(size=1, cell_size=.5, mesh_resolution=.05, compression=.01,
                         cores=1, substeps=40)
     mesh = generate_volume_mesh(settings)
-    directory = root / "gyroid"
+    directory = root / scratch_directory_name("gyroid")
     directory.mkdir()
     execution = create_mapdl_backend().solve(AnalysisRequest(settings, mesh, directory))
     if execution.error or execution.results is None:
