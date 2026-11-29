@@ -2,9 +2,9 @@
 
 import os
 import sys
-from pathlib import Path
 
 import pytest
+from tests import WINDOWS_TEST_SCRATCH
 
 
 if sys.platform != "win32":
@@ -14,10 +14,8 @@ if sys.platform != "win32":
 @pytest.hookimpl(tryfirst=True)
 def pytest_configure(config):
     if os.name == "nt":
-        scratch = Path("C:/test/test_rustmech/temp_test_x")
-        scratch.mkdir(parents=True, exist_ok=True)
-        os.environ.setdefault("PYTEST_DEBUG_TEMPROOT", str(scratch))
-        config.inicfg.setdefault("cache_dir", str(scratch / "pytest_cache_x"))
+        os.environ.setdefault("PYTEST_DEBUG_TEMPROOT", str(WINDOWS_TEST_SCRATCH))
+        config.inicfg.setdefault("cache_dir", str(WINDOWS_TEST_SCRATCH / "pytest_cache_x"))
 
 
 @pytest.fixture(scope="module", autouse=True)
