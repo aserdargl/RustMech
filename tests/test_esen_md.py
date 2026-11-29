@@ -395,7 +395,8 @@ def test_prepare_button_follows_package_settings_splitter(tmp_path):
         settings_panel = sections.widget(0)
 
         def button_gap():
-            bottom = workspace.md_seed.mapTo(settings_panel, QPoint(0, workspace.md_seed.height())).y()
+            crystal = workspace.md_crystal
+            bottom = crystal.mapTo(settings_panel, QPoint(0, crystal.height())).y()
             top = workspace.md_prepare.mapTo(settings_panel, QPoint()).y()
             return top - bottom
 

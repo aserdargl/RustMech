@@ -460,6 +460,51 @@ class EsenWorkspace(QDialog):
         settings_layout.addLayout(controls, 1)
         sections.addWidget(inputs)
 
+        numbers = QHBoxLayout()
+        numbers.setSpacing(10)
+        box_form = QFormLayout()
+        self.md_model_form = QFormLayout()
+        for column in (box_form, self.md_model_form):
+            configure_form(column)
+            column.setHorizontalSpacing(2)
+            numbers.addLayout(column)
+        numbers.addStretch()
+        form.addRow(numbers)
+
+        self.md_dimensions = []
+        for (axis, label, name), default in zip(
+            (("x", "Box X", "Box Length X"), ("y", "Box Y", "Box Length Y"), ("z", "Box Z", "Box Length Z")),
+            DEFAULT_MD_PROJECT.dimensions,
+        ):
+            dimension = CompactDoubleSpinBox()
+            dimension.setDecimals(5)
+            dimension.setRange(0.00001, 10_000)
+            dimension.setSingleStep(0.1)
+            dimension.setValue(self.preferences.value(f"esen/md/box/{axis}", default, type=float))
+            self._md_number_row(box_form, label, name, dimension, "nm")
+            dimension.editingFinished.connect(
+                lambda field=dimension, key=axis: self._save_md_draft_setting(f"box/{key}", field.value())
+            )
+            self.md_dimensions.append(dimension)
+        self.md_lattice = CompactDoubleSpinBox()
+        self.md_lattice.setDecimals(4)
+        self.md_lattice.setRange(0.0001, 100.0)
+        self.md_lattice.setValue(DEFAULT_MD_PROJECT.lattice)
+        self._md_number_row(self.md_model_form, "Lattice", "Lattice Parameter", self.md_lattice, "Å")
+        self.md_temperature = CompactSpinBox()
+        self.md_temperature.setRange(1, 10000)
+        self.md_temperature.setValue(DEFAULT_MD_PROJECT.temperature)
+        self._md_number_row(self.md_model_form, "Temp.", "Temperature", self.md_temperature, "K")
+        self.md_grains = CompactSpinBox()
+        self.md_grains.setRange(2, md.MAX_GRAINS)
+        self.md_grains.setValue(DEFAULT_MD_PROJECT.grains)
+        self.md_grains.setToolTip("Number of Voronoi grains in the periodic box.")
+        self._md_number_row(self.md_model_form, "Grains", "Grain Count", self.md_grains)
+        self.md_seed = CompactSpinBox()
+        self.md_seed.setRange(1, 900_000_000)
+        self.md_seed.setValue(DEFAULT_MD_PROJECT.seed)
+        self._md_number_row(self.md_model_form, "Seed", "Random Seed", self.md_seed)
+
         file_rows = QGridLayout()
         file_rows.setHorizontalSpacing(form.horizontalSpacing())
         file_rows.setVerticalSpacing(form.verticalSpacing())
@@ -517,49 +562,6 @@ class EsenWorkspace(QDialog):
         self.md_crystal = compact_combo((("BCC Single Crystal", "single"), ("BCC Polycrystal", "poly")))
         self._form_row(form, "Crystal Type", self.md_crystal)
 
-        numbers = QHBoxLayout()
-        numbers.setSpacing(14)
-        box_form = QFormLayout()
-        self.md_model_form = QFormLayout()
-        for column in (box_form, self.md_model_form):
-            configure_form(column)
-            numbers.addLayout(column)
-        numbers.addStretch()
-        form.addRow(numbers)
-
-        self.md_dimensions = []
-        for (axis, label, name), default in zip(
-            (("x", "Box X", "Box Length X"), ("y", "Box Y", "Box Length Y"), ("z", "Box Z", "Box Length Z")),
-            DEFAULT_MD_PROJECT.dimensions,
-        ):
-            dimension = CompactDoubleSpinBox()
-            dimension.setDecimals(5)
-            dimension.setRange(0.00001, 10_000)
-            dimension.setSingleStep(0.1)
-            dimension.setValue(self.preferences.value(f"esen/md/box/{axis}", default, type=float))
-            self._md_number_row(box_form, label, name, dimension, "nm")
-            dimension.editingFinished.connect(
-                lambda field=dimension, key=axis: self._save_md_draft_setting(f"box/{key}", field.value())
-            )
-            self.md_dimensions.append(dimension)
-        self.md_lattice = CompactDoubleSpinBox()
-        self.md_lattice.setDecimals(4)
-        self.md_lattice.setRange(0.0001, 100.0)
-        self.md_lattice.setValue(DEFAULT_MD_PROJECT.lattice)
-        self._md_number_row(self.md_model_form, "Lattice", "Lattice Parameter", self.md_lattice, "Å")
-        self.md_temperature = CompactSpinBox()
-        self.md_temperature.setRange(1, 10000)
-        self.md_temperature.setValue(DEFAULT_MD_PROJECT.temperature)
-        self._md_number_row(self.md_model_form, "Temp.", "Temperature", self.md_temperature, "K")
-        self.md_grains = CompactSpinBox()
-        self.md_grains.setRange(2, md.MAX_GRAINS)
-        self.md_grains.setValue(DEFAULT_MD_PROJECT.grains)
-        self.md_grains.setToolTip("Number of Voronoi grains in the periodic box.")
-        self._md_number_row(self.md_model_form, "Grains", "Grain Count", self.md_grains)
-        self.md_seed = CompactSpinBox()
-        self.md_seed.setRange(1, 900_000_000)
-        self.md_seed.setValue(DEFAULT_MD_PROJECT.seed)
-        self._md_number_row(self.md_model_form, "Seed", "Random Seed", self.md_seed)
         self.md_elements.changed.connect(self._md_preview)
         for stepper in self._md_project_number_fields():
             stepper.editingFinished.connect(self._md_preview)
@@ -1424,11 +1426,9 @@ class EsenWorkspace(QDialog):
 
     def _md_number_row(self, form, short_name, name, field, unit=""):
         label = self._form_label(short_name, field)
-        label.setFixedWidth(56)
         label.setFixedHeight(CONTROL_HEIGHT)
         label.setToolTip(name)
         field.lineEdit().setAccessibleName(name)
-        field.setFixedWidth(88)
         form.addRow(label, stepper_with_unit(field, unit) if unit else field)
 
     def _load_active_jobs(self):
