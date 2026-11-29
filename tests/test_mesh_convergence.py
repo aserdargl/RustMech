@@ -5,7 +5,6 @@ from dataclasses import replace
 from functools import partial
 import time
 import math
-import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
@@ -13,7 +12,6 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtTest import QTest
 from studio_style import COMBO_WIDTH, NUMERIC_FIELD_WIDTH
 from PySide6.QtCore import QSettings, Qt

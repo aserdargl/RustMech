@@ -8,6 +8,7 @@ import pickle
 import signal
 import subprocess
 import tempfile
+import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 
@@ -20,7 +21,15 @@ def report_analysis_step(message, completed=None, total=None):
         try:
             temporary = _progress_path.with_suffix(".tmp")
             temporary.write_text(json.dumps((message, completed, total)), encoding="utf-8")
-            temporary.replace(_progress_path)
+            # On Windows the reader can briefly block replacement of an open file.
+            for attempt in range(5):
+                try:
+                    temporary.replace(_progress_path)
+                    break
+                except PermissionError:
+                    if os.name != "nt" or attempt == 4:
+                        raise
+                    time.sleep(0.01)
         except OSError:
             pass
 

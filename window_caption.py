@@ -16,6 +16,7 @@ FRAME_INSET = 1
 CAPTION_PROPERTY = "rustmechCaption"
 FRAME_SUBCLASS_ID = 1
 WM_GETMINMAXINFO = 0x0024
+WM_WINDOWPOSCHANGING = 0x0046
 WM_STYLECHANGING = 0x007C
 WM_NCDESTROY = 0x0082
 WM_NCCALCSIZE = 0x0083
@@ -35,6 +36,8 @@ WS_EX_APPWINDOW = 0x00040000
 WS_EX_DLGMODALFRAME = 0x00000001
 WS_EX_CLIENTEDGE = 0x00000200
 WS_EX_STATICEDGE = 0x00020000
+SWP_NOMOVE = 0x0002
+ICONIC_POSITION = -32000
 DWMWA_NCRENDERING_POLICY = 2
 DWMWA_WINDOW_CORNER_PREFERENCE = 33
 DWMWA_BORDER_COLOR = 34
@@ -75,6 +78,12 @@ class MinMaxInfo(ctypes.Structure):
 
 class WindowStyle(ctypes.Structure):
     _fields_ = (("old", wintypes.DWORD), ("new", wintypes.DWORD))
+
+
+class WindowPosition(ctypes.Structure):
+    _fields_ = (("hwnd", wintypes.HWND), ("insert_after", wintypes.HWND),
+                ("x", ctypes.c_int), ("y", ctypes.c_int),
+                ("width", ctypes.c_int), ("height", ctypes.c_int), ("flags", wintypes.UINT))
 
 
 class DwmMargins(ctypes.Structure):
@@ -145,6 +154,8 @@ class WindowsCaptionFrame(QAbstractNativeEventFilter):
         self._monitor_info.argtypes = (wintypes.HMONITOR, ctypes.POINTER(MonitorInfo))
         self._is_zoomed = api.IsZoomed
         self._is_zoomed.argtypes = (wintypes.HWND,)
+        self._is_iconic = api.IsIconic
+        self._is_iconic.argtypes = (wintypes.HWND,)
         self._set_dwm_attribute = ctypes.windll.dwmapi.DwmSetWindowAttribute
         self._set_dwm_attribute.argtypes = (wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD)
         self._extend_dwm_frame = ctypes.windll.dwmapi.DwmExtendFrameIntoClientArea
@@ -158,7 +169,7 @@ class WindowsCaptionFrame(QAbstractNativeEventFilter):
                 style |= WS_THICKFRAME
         elif index == GWL_EXSTYLE:
             style &= ~(WS_EX_DLGMODALFRAME | WS_EX_CLIENTEDGE | WS_EX_STATICEDGE)
-            # Windows otherwise minimizes owned windows to a classic title strip on the desktop.
+            # Give minimizable secondary windows a taskbar entry for restore.
             if (window.windowFlags() & Qt.WindowType.WindowMinimizeButtonHint
                     and (window.parentWidget() is not None or window.windowType() == Qt.WindowType.Tool)):
                 style |= WS_EX_APPWINDOW
@@ -225,7 +236,7 @@ class WindowsCaptionFrame(QAbstractNativeEventFilter):
         if event_type != b"windows_generic_MSG":
             return False, 0
         native = wintypes.MSG.from_address(int(message))
-        if native.message not in (WM_GETMINMAXINFO, WM_STYLECHANGING, WM_NCCALCSIZE, WM_NCHITTEST,
+        if native.message not in (WM_GETMINMAXINFO, WM_WINDOWPOSCHANGING, WM_STYLECHANGING, WM_NCCALCSIZE, WM_NCHITTEST,
                                   WM_NCLBUTTONDBLCLK, WM_DWMCOMPOSITIONCHANGED):
             return False, 0
         window = QWidget.find(int(native.hWnd or 0))
@@ -233,6 +244,15 @@ class WindowsCaptionFrame(QAbstractNativeEventFilter):
         if caption is not None and not window.isWindow():
             return False, 0
         if caption is None:
+            return False, 0
+        if native.message == WM_WINDOWPOSCHANGING:
+            if (native.lParam and self._is_iconic(native.hWnd)
+                    and self._get_owner(native.hWnd, -8) and not window.isModal()):
+                position = WindowPosition.from_address(native.lParam)
+                if not position.flags & SWP_NOMOVE:
+                    # The shell can still propose an on-desktop title strip
+                    # for an owned HWND. Move only its iconic rectangle.
+                    position.x = position.y = ICONIC_POSITION
             return False, 0
         if native.message == WM_DWMCOMPOSITIONCHANGED:
             self.configure_dwm(native.hWnd)

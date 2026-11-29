@@ -1,4 +1,6 @@
 """Progress follows operation lifetimes and receives real child-process stages."""
+import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import time
@@ -121,6 +123,26 @@ class OperationProgressTests(unittest.TestCase):
                 if not release.exists():
                     release.touch()
                     job.force_stop()
+
+    @unittest.skipUnless(os.name == "nt", "Windows readers can block atomic replacement")
+    def test_progress_update_retries_after_a_reader_closes_the_file(self):
+        with TemporaryDirectory() as temporary:
+            progress = Path(temporary) / "result.progress"
+            progress.write_text('["Preparing operation…", null, null]', encoding="utf-8")
+            replace = Path.replace
+            with progress.open(encoding="utf-8") as reader:
+                def replace_and_release(source, target):
+                    try:
+                        return replace(source, target)
+                    finally:
+                        reader.close()
+
+                with patch("analysis_process._progress_path", progress), \
+                        patch.object(Path, "replace", autospec=True, side_effect=replace_and_release) as mocked:
+                    report_analysis_step("Exporting result fields…", 5, 6)
+                self.assertEqual(mocked.call_count, 2)
+            self.assertEqual(json.loads(progress.read_text(encoding="utf-8")),
+                             ["Exporting result fields…", 5, 6])
 
     def test_flow_and_thermal_show_actual_stage_then_clear_after_cancel_or_failure(self):
         from flow_workspace import FlowWorkspace

@@ -193,10 +193,8 @@ def verify_surface_refinement(directory, required):
 
 def fit_fluid_case(specimen, flow, directory):
     from analysis_process import report_analysis_step
-    from flow_analysis import _write,_wsl,linux_path
+    from flow_analysis import OPENFOAM_RUNNER, _write, _wsl, linux_path
     directory = Path(directory).resolve()
-    if any(character.isspace() for character in str(directory)):
-        raise ValueError("OpenFOAM requires a case folder without whitespace. Use an installation/working folder without spaces.")
     if not flow.empty_pipe:
         report_analysis_step("Preparing the fitted-mesh specimen surface…")
         surface = placed_insert_surface(specimen,flow)
@@ -205,19 +203,16 @@ def fit_fluid_case(specimen, flow, directory):
         surface.save(folder/"insert.stl")
     _write(directory/"system/blockMeshDict",block_mesh_dictionary(specimen,flow))
     _write(directory/"system/snappyHexMeshDict",snappy_dictionary(specimen,flow))
-    script = """#!/bin/bash
-set -eo pipefail
-echo $$ > .runner.pid
-trap 'rm -f .runner.pid' EXIT
+    script = OPENFOAM_RUNNER + """
 command -v blockMesh >/dev/null
 command -v snappyHexMesh >/dev/null
 command -v checkMesh >/dev/null
 test ! -f .cancel-request
-blockMesh > log.blockMesh 2>&1
+run_openfoam blockMesh > log.blockMesh 2>&1
 test ! -f .cancel-request
-snappyHexMesh -overwrite > log.snappyHexMesh 2>&1
+run_openfoam snappyHexMesh -overwrite > log.snappyHexMesh 2>&1
 test ! -f .cancel-request
-checkMesh > log.checkMesh.fitted 2>&1
+run_openfoam checkMesh > log.checkMesh.fitted 2>&1
 grep -q 'Mesh OK' log.checkMesh.fitted
 """
     _write(directory/"MeshRun",script)

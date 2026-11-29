@@ -422,7 +422,13 @@ def export_flow_case(specimen, flow, directory):
                     geometry=f"Placed finite specimen clipped to {flow.channel_shape} channel; +Z flow; section {flow.section_length(specimen):g} mm",
                     discretization="Cartesian stair-step finite volumes; no-slip walls; uniform velocity inlet; zero gauge pressure outlet")
     (directory/"flow_case.json").write_text(json.dumps(manifest,indent=2),encoding="utf-8")
-    _write(directory/"Allrun", "#!/bin/bash\nset -eo pipefail\necho $$ > .runner.pid\ntrap 'rm -f .runner.pid' EXIT\ntest ! -f .cancel-request\ncheckMesh > log.checkMesh 2>&1\ngrep -q 'Mesh OK' log.checkMesh\ntest ! -f .cancel-request\nsimpleFoam > log.simpleFoam 2>&1\n")
+    _write(directory/"Allrun", OPENFOAM_RUNNER + """
+test ! -f .cancel-request
+run_openfoam checkMesh > log.checkMesh 2>&1
+grep -q 'Mesh OK' log.checkMesh
+test ! -f .cancel-request
+run_openfoam simpleFoam > log.simpleFoam 2>&1
+""")
     if flow.mesh_method=="snappy":
         from fitted_mesh import fit_fluid_case
         fitted = fit_fluid_case(specimen,flow,directory)
@@ -433,6 +439,38 @@ def export_flow_case(specimen, flow, directory):
         manifest["discretization"] = "Body-fitted OpenFOAM finite volumes; requested surface refinement and boundary layers. See fitted mesh diagnostics."
         (directory/"flow_case.json").write_text(json.dumps(manifest,indent=2),encoding="utf-8")
     return manifest
+
+
+OPENFOAM_RUNNER = """#!/bin/bash
+set -eo pipefail
+case_alias=
+cleanup() {
+    rm -f -- .runner.pid
+    if [[ -n "$case_alias" ]]; then
+        rm -f -- "$case_alias/case"
+        rmdir -- "$case_alias"
+    fi
+}
+trap cleanup EXIT
+echo $$ > .runner.pid
+test ! -f .cancel-request
+
+# OpenFOAM validates both the process working directory and the -case path.
+# Keep logs and cancellation files in the original folder while giving its
+# binaries a whitespace-free working directory and case path.
+case_directory=$(pwd -P)
+if [[ $case_directory == *[[:space:]]* ]]; then
+    case_alias=$(mktemp -d /tmp/rustmech-foam.XXXXXXXX)
+    ln -s -- "$case_directory" "$case_alias/case"
+fi
+run_openfoam() {
+    if [[ -n "$case_alias" ]]; then
+        (cd -- "$case_alias" && "$1" -case "$case_alias/case" "${@:2}")
+    else
+        "$@"
+    fi
+}
+"""
 
 
 def _wsl(flow, script, **kwargs):

@@ -12,9 +12,9 @@ from PySide6.QtWidgets import (
 )
 
 from window_caption import (
-    CAPTION_PROPERTY, FRAME_SUBCLASS_ID, GWL_EXSTYLE, WM_NCHITTEST, WS_CAPTION,
+    CAPTION_PROPERTY, FRAME_SUBCLASS_ID, GWL_EXSTYLE, WM_NCHITTEST, WM_WINDOWPOSCHANGING, WS_CAPTION,
     WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME, WS_EX_STATICEDGE,
-    CaptionButton, MonitorInfo, install_window_captions, native_frame_paint_guard,
+    CaptionButton, MonitorInfo, WindowPosition, install_window_captions, native_frame_paint_guard,
 )
 from window_state import WindowStateStore
 
@@ -376,12 +376,26 @@ class WindowStateTests(unittest.TestCase):
         minimize.click()
         self.app.processEvents()
         self.assertTrue(modeless.isMinimized())
+        self.store.save(modeless)
+        reopened = QDialog(main)
+        reopened.setObjectName(modeless.objectName())
+        self.windows.append(reopened)
+        self.store.restore(reopened)
+        self.assertEqual(reopened.geometry(), modeless_normal)
         if service._native_frame is not None:
             bounds, monitor = native_bounds(modeless)
             area = monitor.monitor
             self.assertTrue(bounds.right <= area.left or bounds.left >= area.right
                             or bounds.bottom <= area.top or bounds.top >= area.bottom)
-            send_message(int(modeless.winId()), 0x0112, 0xF120, 0)  # WM_SYSCOMMAND / SC_RESTORE
+            hwnd = int(modeless.winId())
+            # Exercise the legacy placement even if this shell puts the
+            # minimized window off-screen by default.
+            strip = WindowPosition(hwnd, None, area.left, area.bottom - 28, 160, 28, 0)
+            send_message(hwnd, WM_WINDOWPOSCHANGING, 0, ctypes.addressof(strip))
+            self.assertTrue(strip.x + strip.width <= area.left or strip.x >= area.right
+                            or strip.y + strip.height <= area.top or strip.y >= area.bottom)
+            self.assertEqual(service._native_frame._get_owner(hwnd, -8), int(main.winId()))
+            send_message(hwnd, 0x0112, 0xF120, 0)  # WM_SYSCOMMAND / SC_RESTORE
         else:
             modeless.showNormal()
         self.app.processEvents()

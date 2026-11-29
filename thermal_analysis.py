@@ -16,7 +16,7 @@ import pyvista as pv
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
-from flow_analysis import (FlowSettings as FlowSettings, build_flow_grid, hydraulic_metrics, sample_channel_solid,
+from flow_analysis import (OPENFOAM_RUNNER, FlowSettings as FlowSettings, build_flow_grid, hydraulic_metrics, sample_channel_solid,
                            write_poly_mesh, _header, _write, _wsl, linux_path)
 from model import Settings as Settings
 
@@ -153,9 +153,20 @@ def export_thermal_case(specimen, flow, thermal, directory):
     _write(directory/"system/controlDict",_header("dictionary","controlDict")+
         f'application chtMultiRegionFoam; startFrom startTime; startTime 0; stopAt endTime; endTime {thermal.duration_s:.14g}; deltaT {thermal.time_step_s:.14g}; adjustTimeStep yes; maxCo 0.5; maxDi 10; maxDeltaT {thermal.time_step_s:.14g}; writeControl adjustableRunTime; writeInterval {thermal.output_interval_s:.14g}; purgeWrite 0; writeFormat ascii; writePrecision 12; timePrecision 12; runTimeModifiable false; functions {{ {functions} }}\n')
     _write(directory/"case.foam","")
-    _write(directory/"Allrun",'#!/bin/bash\nset -eo pipefail\necho $$ > .runner.pid\ntrap \'rm -f .runner.pid\' EXIT\ntest ! -f .cancel-request\nsplitMeshRegions -cellZonesOnly -overwrite > log.splitMeshRegions 2>&1\ncheckMesh -region water > log.checkMesh.water 2>&1\ngrep -q "Mesh OK" log.checkMesh.water\n'+
-           ('checkMesh -region tpms > log.checkMesh.tpms 2>&1\ngrep -q "Mesh OK" log.checkMesh.tpms\n' if solid.any() else '')+
-           'test ! -f .cancel-request\nchtMultiRegionFoam > log.chtMultiRegionFoam 2>&1\n')
+    allrun = OPENFOAM_RUNNER + """
+run_openfoam splitMeshRegions -cellZonesOnly -overwrite > log.splitMeshRegions 2>&1
+run_openfoam checkMesh -region water > log.checkMesh.water 2>&1
+grep -q "Mesh OK" log.checkMesh.water
+"""
+    if solid.any():
+        allrun += """
+run_openfoam checkMesh -region tpms > log.checkMesh.tpms 2>&1
+grep -q "Mesh OK" log.checkMesh.tpms
+"""
+    _write(directory/"Allrun", allrun + """
+test ! -f .cancel-request
+run_openfoam chtMultiRegionFoam > log.chtMultiRegionFoam 2>&1
+""")
     manifest = dict(specimen=asdict(specimen),flow=asdict(flow),thermal=asdict(thermal),mesh=metadata,
                     solver="chtMultiRegionFoam",regions=[name for name,_ in zones],
                     assumptions="Transient laminar single-phase water; constant properties; zero gravity; insulated exterior; perfect water/solid thermal contact; no pipe-wall thermal mass; no radiation or phase change.")
@@ -178,7 +189,7 @@ def execute_thermal_case(specimen,flow,thermal,directory):
         for name in ("log.splitMeshRegions","log.checkMesh.water","log.checkMesh.tpms","log.chtMultiRegionFoam"):
             path = Path(directory)/name
             if path.exists(): logs += "\n"+name+"\n"+path.read_text(errors="replace")[-2400:]
-        raise RuntimeError("Transient CHT failed. "+logs[-7000:])
+        raise RuntimeError("Transient CHT failed. "+result.stderr.decode(errors="replace")[-1000:]+logs[-7000:])
     report_analysis_step("Processing temperature history and thermal results…")
     report = summarize_thermal_case(directory)
     from analysis_result_report import publish_analysis_workbook

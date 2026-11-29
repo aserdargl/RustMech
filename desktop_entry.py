@@ -10,13 +10,12 @@ def smoke_test(studio):
     from pathlib import Path
     from tempfile import TemporaryDirectory
     from PySide6.QtCore import QSettings, QTimer
-    from window_state import WindowStateStore
+    from model import write_json
 
     app = studio.QApplication.instance() or studio.QApplication([])
     from app_identity import configure_application
-    configure_application(app)
     preferences = TemporaryDirectory(prefix="rustmech-smoke-")
-    app._rustmech_window_state = WindowStateStore(app, QSettings(
+    configure_application(app, settings=QSettings(
         str(Path(preferences.name) / "windows.ini"), QSettings.Format.IniFormat))
     dialog = studio.RustMechDialog(studio.load_settings())
     result = {"passed": False, "licensed_solve_executed": False}
@@ -28,6 +27,13 @@ def smoke_test(studio):
         nonlocal ticks
         ticks += 1
         try:
+            if ticks == 1:
+                if dialog.preview is not None or dialog._preview_requested:
+                    raise RuntimeError("Geometry preview started before Apply.")
+                dialog.structure_apply_button.click()
+                if not dialog._preview_requested:
+                    raise RuntimeError(dialog.status.text() or "Apply did not request a geometry preview.")
+                return
             preview = dialog.preview
             if preview is not None and preview.mesh is None and not dialog._mesh_requested:
                 # The preview builds geometry first and meshes only on request.
@@ -47,8 +53,13 @@ def smoke_test(studio):
             result["passed"] = False
             result["error"] = traceback.format_exc()
         timer.stop()
-        studio.write_json(studio.ROOT / "exe_smoke_test.json", result)
-        dialog.reject()
+        try:
+            write_json(studio.ROOT / "exe_smoke_test.json", result)
+        except OSError:
+            result["passed"] = False
+            traceback.print_exc()
+        finally:
+            dialog.reject()
 
     def measure(mesh):
         result.update(

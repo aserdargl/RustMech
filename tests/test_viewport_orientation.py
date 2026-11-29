@@ -219,7 +219,12 @@ class OrientationTests(unittest.TestCase):
         from nonlinear_compression import RustMechDialog
 
         start_preview = Mock()
-        with patch.object(RustMechDialog, "start_preview", lambda self: start_preview()):
+
+        def record_preview_request(dialog):
+            dialog._preview_requested = True
+            start_preview()
+
+        with patch.object(RustMechDialog, "start_preview", record_preview_request):
             dialog = RustMechDialog(Settings())
             try:
                 dialog.show()
@@ -253,7 +258,6 @@ class OrientationTests(unittest.TestCase):
                 self.assertTrue(group.isVisible())
                 self.assertGreater(group.y(), camera_group.geometry().bottom())
                 self.assertEqual(modes.checkedId(), 0)
-                start_preview.reset_mock()
                 for index in (1, 2, 0):
                     button = modes.button(index)
                     self.assertIs(button.parentWidget(), group)
@@ -264,12 +268,15 @@ class OrientationTests(unittest.TestCase):
                     QTest.mouseClick(button, Qt.MouseButton.LeftButton)
                     self.assertEqual(dialog.mode.currentIndex(), index)
                     self.assertEqual(modes.checkedId(), index)
-                self.assertEqual(start_preview.call_count, 2)
+                start_preview.assert_not_called()
+                dialog.structure_apply_button.click()
+                start_preview.assert_called_once_with()
                 dialog.mode.setCurrentIndex(2)
                 self.assertEqual(modes.checkedId(), 2)
                 modes.button(2).setFocus()
                 QTest.keyClick(modes.button(2), Qt.Key.Key_Up)
                 self.assertEqual(dialog.mode.currentIndex(), 1)
+                self.assertEqual(start_preview.call_count, 3)
             finally:
                 dialog.close()
 
