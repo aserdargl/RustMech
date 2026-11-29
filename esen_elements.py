@@ -3,8 +3,8 @@
 from decimal import Decimal
 from pathlib import Path
 
-from PySide6.QtCore import QMimeData, QSize, Qt, Signal
-from PySide6.QtGui import QAction, QDrag, QIcon, QValidator
+from PySide6.QtCore import QPoint, QSize, Qt, Signal
+from PySide6.QtGui import QAction, QIcon, QValidator
 from PySide6.QtWidgets import (
     QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
     QSizePolicy, QToolButton, QVBoxLayout, QWidget,
@@ -62,6 +62,9 @@ def _element_family(period, group, symbol):
 
 class MeamOrderButton(QToolButton):
     move_requested = Signal(int)
+    drag_moved = Signal(QPoint, QPoint)
+    drag_finished = Signal(QPoint)
+    drag_canceled = Signal()
 
     def __init__(self, symbol):
         super().__init__()
@@ -74,6 +77,7 @@ class MeamOrderButton(QToolButton):
         self.setCursor(Qt.CursorShape.OpenHandCursor)
         self.setFixedSize(CONTROL_HEIGHT, CONTROL_HEIGHT)
         self._press = None
+        self._dragging = False
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -83,45 +87,74 @@ class MeamOrderButton(QToolButton):
     def mouseMoveEvent(self, event):
         position = event.position().toPoint()
         if (self._press is not None and event.buttons() & Qt.MouseButton.LeftButton
-                and (position - self._press).manhattanLength() >= QApplication.startDragDistance()):
-            drag = QDrag(self)
-            mime = QMimeData()
-            mime.setData("application/x-rustmech-meam-element", self.text().encode("ascii"))
-            drag.setMimeData(mime)
-            drag.setPixmap(self.grab())
-            drag.setHotSpot(self._press)
-            self._press = None
-            self.setDown(False)
-            drag.exec(Qt.DropAction.MoveAction)
+                and (self._dragging or (position - self._press).manhattanLength() >= QApplication.startDragDistance())):
+            if not self._dragging:
+                self._dragging = True
+                self.setDown(False)
+                self.grabMouse()
+                self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            self.drag_moved.emit(event.globalPosition().toPoint(), self._press)
+            event.accept()
             return
         super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event):
-        self._press = None
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._press = None
+            if self._dragging:
+                self._end_drag()
+                self.drag_finished.emit(event.globalPosition().toPoint())
+                event.accept()
+                return
         super().mouseReleaseEvent(event)
 
     def keyPressEvent(self, event):
+        if self._dragging and event.key() == Qt.Key.Key_Escape:
+            self._cancel_drag()
+            event.accept()
+            return
         if event.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right):
             self.move_requested.emit(-1 if event.key() == Qt.Key.Key_Left else 1)
             event.accept()
             return
         super().keyPressEvent(event)
 
+    def focusOutEvent(self, event):
+        self._cancel_drag()
+        super().focusOutEvent(event)
+
+    def _cancel_drag(self):
+        if self._dragging:
+            self._end_drag()
+            self.drag_canceled.emit()
+
+    def _end_drag(self):
+        self._press = None
+        self._dragging = False
+        self.releaseMouse()
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
+
 
 class MeamElementOrder(QWidget):
     textChanged = Signal(str)
+    VERTICAL_OVERHANG = 3
+    HORIZONTAL_OVERHANG = CONTROL_HEIGHT + 7
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setAcceptDrops(True)
         self._tokens = {}
         self._order = []
         self.buttons = {}
+        self._drag_preview = None
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setContentsMargins(0, 0, self.HORIZONTAL_OVERHANG, 0)
         layout.setSpacing(2)
-        self._tiles = ActionFlowLayout()
-        layout.addLayout(self._tiles)
+        self.field = QFrame()
+        self.field.setObjectName("meamOrderField")
+        self.field.setMinimumHeight(CONTROL_HEIGHT + 8)
+        self._tiles = ActionFlowLayout(self.field)
+        self._tiles.setContentsMargins(4, 4, 4, 4)
+        layout.addWidget(self.field)
         self.preview = QLabel()
         self.preview.setObjectName("esenFieldLabel")
         self.preview.setWordWrap(True)
@@ -155,8 +188,25 @@ class MeamElementOrder(QWidget):
         self.preview.setVisible(bool(visible))
         self.preview.setText("-".join(visible))
         self.preview.setToolTip(self.text())
+        self._fit_rows()
         if self.text() != previous:
             self.textChanged.emit(self.text())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if event.oldSize().width() != event.size().width():
+            self._fit_rows()
+
+    def _fit_rows(self):
+        # Keep wrapped tiles and their preview visible at the splitter's minimum.
+        width = max(1, self.width() - self.HORIZONTAL_OVERHANG)
+        margins = self.field.contentsMargins()
+        tile_width = max(1, width - margins.left() - margins.right())
+        tile_height = self._tiles.heightForWidth(tile_width)
+        field_height = max(CONTROL_HEIGHT + 8, tile_height + margins.top() + margins.bottom())
+        self.field.setMinimumHeight(field_height)
+        preview_height = 0 if self.preview.isHidden() else self.preview.heightForWidth(width) + self.layout().spacing()
+        self.setMinimumHeight(field_height + preview_height)
 
     def _show_buttons(self, symbols):
         while self._tiles.count():
@@ -171,10 +221,16 @@ class MeamElementOrder(QWidget):
             if button is None:
                 button = MeamOrderButton(symbol)
                 button.move_requested.connect(lambda offset, key=symbol: self._move(key, offset))
+                button.drag_moved.connect(lambda position, hotspot, tile=button: self._drag(tile, position, hotspot))
+                button.drag_finished.connect(lambda position, tile=button: self._drop(tile, position))
+                button.drag_canceled.connect(self._clear_drag_preview)
                 self.buttons[symbol] = button
             self._tiles.addWidget(button)
+            button.show()
         for first, second in zip(symbols, symbols[1:]):
             QWidget.setTabOrder(self.buttons[first], self.buttons[second])
+        self._tiles.invalidate()
+        self._tiles.activate()
 
     def _visible_order(self):
         return [self._tiles.itemAt(index).widget().text() for index in range(self._tiles.count())]
@@ -192,23 +248,46 @@ class MeamElementOrder(QWidget):
         reordered = iter(dict.fromkeys(self._tokens[symbol] for symbol in visible))
         self._set_order(next(reordered) if token in selected else token for token in self._order)
 
-    def dragEnterEvent(self, event):
-        if event.source() in self.buttons.values():
-            event.acceptProposedAction()
+    def _drag(self, button, position, hotspot):
+        if self._drag_preview is None:
+            self._drag_preview = QLabel(self.window())
+            self._drag_preview.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            self._drag_preview.setPixmap(button.grab())
+            self._drag_preview.setFixedSize(button.size())
+            self._drag_preview.raise_()
+            self._drag_hotspot = hotspot
+        self._position_drag_preview(position)
+        self._drag_preview.show()
 
-    def dragMoveEvent(self, event):
-        if event.source() in self.buttons.values():
-            event.acceptProposedAction()
+    def _position_drag_preview(self, position):
+        preview = self._drag_preview
+        local = self.field.mapFromGlobal(position) - self._drag_hotspot
+        x = min(max(local.x(), -self.HORIZONTAL_OVERHANG),
+                self.field.width() + self.HORIZONTAL_OVERHANG - preview.width())
+        y = min(max(local.y(), -self.VERTICAL_OVERHANG),
+                self.field.height() + self.VERTICAL_OVERHANG - preview.height())
+        preview.move(self.field.mapTo(self.window(), QPoint(x, y)))
+        return QPoint(x + preview.width() // 2, y + preview.height() // 2)
 
-    def dropEvent(self, event):
-        source = event.source()
-        if source not in self.buttons.values():
+    def _drop(self, button, position):
+        if self._drag_preview is None:
             return
-        target = self.childAt(event.position().toPoint())
-        if target in self.buttons.values():
-            visible = self._visible_order()
-            self._move_to(visible, visible.index(source.text()), visible.index(target.text()))
-            event.acceptProposedAction()
+        center = self._position_drag_preview(position)
+        self._clear_drag_preview()
+        visible = self._visible_order()
+        # Choose the closest row first, then the closest tile within that row.
+        def distance(symbol):
+            offset = self.buttons[symbol].geometry().center() - center
+            return abs(offset.y()), abs(offset.x())
+
+        target = min(visible, key=distance)
+        self._move_to(visible, visible.index(button.text()), visible.index(target))
+
+    def _clear_drag_preview(self):
+        if self._drag_preview is not None:
+            self._drag_preview.hide()
+            self._drag_preview.deleteLater()
+            self._drag_preview = None
 
 
 class AlloyElements(QWidget):

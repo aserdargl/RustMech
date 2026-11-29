@@ -10,8 +10,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
-from PySide6.QtCore import QLocale, QObject, QPoint, QPointF, QSettings, Qt, QTimer, Signal
-from PySide6.QtGui import QContextMenuEvent, QTransform
+from PySide6.QtCore import QEvent, QLocale, QObject, QPoint, QPointF, QSettings, Qt, QTimer, Signal
+from PySide6.QtGui import QContextMenuEvent, QMouseEvent, QTransform
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QCheckBox, QDialog, QLabel, QPushButton, QScrollArea, QSplitter, QWidget
 
@@ -427,13 +427,32 @@ def test_meam_order_follows_selection_and_persists_drag_and_keyboard_order(tmp_p
         order = workspace.md_order
         assert order.preview.text() == "Ni-Cr-Fe"
         assert all(button.width() == button.height() for button in order.buttons.values())
+        assert order.mapTo(workspace.md_form, QPoint()).y() > workspace.md_crystal.mapTo(workspace.md_form, QPoint()).y()
+        field = order.field
+        field_origin = field.mapTo(workspace, QPoint())
         source = order.buttons["Fe"]
-        target = order.buttons["Ni"]
-        drop = SimpleNamespace(source=lambda: source,
-                               position=lambda: QPointF(target.geometry().center()),
-                               acceptProposedAction=lambda: None)
-        order.dropEvent(drop)
+
+        def drag_to(point):
+            target = field.mapToGlobal(point)
+            local = source.mapFromGlobal(target)
+            QTest.mousePress(source, Qt.MouseButton.LeftButton, pos=source.rect().center())
+            move = QMouseEvent(QEvent.Type.MouseMove, QPointF(local), QPointF(target),
+                               Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+            QApplication.sendEvent(source, move)
+            drag_rect = order._drag_preview.geometry()
+            QTest.mouseRelease(source, Qt.MouseButton.LeftButton, pos=local)
+            assert order._drag_preview is None
+            return drag_rect
+
+        left = drag_to(QPoint(-20, -50))
+        assert left.top() == field_origin.y() - 3
+        assert left.left() < field_origin.x() - 3
         assert order.preview.text() == "Fe-Ni-Cr"
+        right = drag_to(QPoint(field.width() + 20, field.height() + 50))
+        assert right.bottom() == field_origin.y() + field.height() + 2
+        assert right.right() > field_origin.x() + field.width() + 3
+        assert order.preview.text() == "Ni-Cr-Fe"
+        drag_to(QPoint(-20, -50))
         QTest.keyClick(order.buttons["Cr"], Qt.Key.Key_Left)
         assert order.preview.text() == "Fe-Cr-Ni"
         workspace.md_elements.cells["Cr"][0].click()
@@ -450,6 +469,15 @@ def test_meam_order_follows_selection_and_persists_drag_and_keyboard_order(tmp_p
     try:
         assert tuple(restored.md_elements.rows) == ("Ni", "Fe", "Cr")
         assert restored.md_order.preview.text() == "Fe-Ni-Cr"
+        restored.resize(1520, 920)
+        restored.show()
+        for symbol in tuple(restored.md_elements.cells)[:40]:
+            restored.md_elements.add_element(symbol)
+        app.processEvents()
+        order = restored.md_order
+        tiles = [button.geometry() for button in order.buttons.values()]
+        assert len({tile.y() for tile in tiles}) > 1
+        assert all(order.field.rect().contains(tile) for tile in tiles)
     finally:
         restored.dispose()
 

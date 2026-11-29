@@ -55,6 +55,7 @@ QFrame[esenCard="sourceCollapsed"] { background: #DCEBFA; border: 1px solid #B9C
 #esenWorkspace QPushButton#mdFileIcon { padding: 0; }
 QToolButton#meamOrderButton { padding: 0; }
 QToolButton#meamOrderButton::menu-indicator { image: none; width: 0; height: 0; }
+QFrame#meamOrderField { background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 4px; }
 #mdCompositionDivider, #mdSettingsDivider { background: #D5DBE2; border: none; }
 #mdPeriodicTable QToolButton { padding: 0; min-height: -1px; max-height: -1px; }
 #mdPeriodicTable QToolButton[elementFamily]::menu-indicator { image: none; width: 0; height: 0; }
@@ -568,17 +569,16 @@ class EsenWorkspace(QDialog):
             file_rows.addWidget(pick, row, 2, Qt.AlignmentFlag.AlignLeft)
             file_rows.addWidget(sources, row, 3, Qt.AlignmentFlag.AlignLeft)
 
+        self.md_crystal = compact_combo((("BCC Single Crystal", "single"), ("BCC Polycrystal", "poly")))
+        self._form_row(form, "Crystal Type", self.md_crystal)
         self.md_order = MeamElementOrder()
         self.md_order.setAccessibleName("MEAM Element Order")
         order_label = QLabel("MEAM Element Order")
         order_label.setObjectName("esenFieldLabel")
-        file_rows.addWidget(order_label, 3, 0, Qt.AlignmentFlag.AlignTop)
-        file_rows.addWidget(self.md_order, 3, 1, 1, 4)
+        form.addRow(order_label, self.md_order)
         self.md_order.setText(self.preferences.value("esen/md/order", "", type=str))
         self._sync_md_order()
         self.md_elements.selection_changed.connect(self._sync_md_order)
-        self.md_crystal = compact_combo((("BCC Single Crystal", "single"), ("BCC Polycrystal", "poly")))
-        self._form_row(form, "Crystal Type", self.md_crystal)
 
         self.md_elements.changed.connect(self._md_preview)
         for stepper in self._md_project_number_fields():
