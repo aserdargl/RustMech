@@ -17,6 +17,7 @@ from model import FEMesh,Settings,settings_from_dict
 from kratos_export import export_kratos
 from kratos_backend import KratosBackend,KratosResults
 from solver_api import AnalysisRequest
+from tools.kratos_validation_paths import recovery_marker, verification_path
 from truba_jobs import get_auth, run_remote
 
 
@@ -108,10 +109,14 @@ if __name__=='__main__':
         record=json.loads(args.resume.read_text());folder=Path(record['local_directory'])
         settings=settings_from_dict(json.loads((folder/'input.json').read_text())['settings'])
         mesh=SimpleNamespace(grid=pv.read(folder/'submitted_mesh.vtu'))
-        result=KratosBackend(auth=get_auth(),marker=ROOT/'build/self-contact-remote-job.json').resume(AnalysisRequest(settings,mesh,folder))
+        marker=recovery_marker('self-contact-remote-job.json',folder)
+        result=KratosBackend(auth=get_auth(),marker=marker).resume(AnalysisRequest(settings,mesh,folder))
         if result.error:raise RuntimeError(result.error)
     else:
-        folder=ROOT/'build/self-contact-cases'/(args.mode+'-'+datetime.now().strftime('%Y%m%d_%H%M%S_%f'))
+        run_name=f"{args.mode}-{datetime.now():%Y%m%d_%H%M%S_%f}"
+        if sys.platform=='win32':
+            run_name+='_x'
+        folder=verification_path('self-contact-cases',directory=True)/run_name
         mesh=slotted_mesh(args.tetra);settings=replace(fixture_settings(args.mode,args.tetra),self_friction_coeff=args.mu)
         if args.force is not None:settings=replace(settings,loading_mode='force',applied_force=args.force)
         export_kratos(mesh,settings,folder)
@@ -119,9 +124,10 @@ if __name__=='__main__':
             path=folder/'ProjectParameters.json';data=json.loads(path.read_text())
             data['processes']['constraints_process_list'][0]['Parameters']['value'][0]='0.01*t'
             path.write_text(json.dumps(data))
-        (ROOT/'build/self-contact-current.json').write_text(json.dumps({'folder':str(folder)}))
+        verification_path('self-contact-current.json').write_text(json.dumps({'folder':str(folder)}))
         if args.remote:
-            run_remote(settings,folder,auth=get_auth(),marker=ROOT/'build/self-contact-remote-job.json')
+            marker=recovery_marker('self-contact-remote-job.json',folder)
+            run_remote(settings,folder,auth=get_auth(),marker=marker)
         else:
             with (folder/'driver.log').open('w') as log:
                 process=subprocess.run([str(ROOT/'build/kratos-validation/Scripts/python.exe'),'kratos_driver.py'],cwd=folder,
