@@ -13,6 +13,7 @@ import pyvista as pv
 from model import FEMesh, Settings
 from kratos_export import export_kratos
 from kratos_backend import KratosResults
+from tools.kratos_validation_paths import verification_path
 
 
 def cube_mesh(tetra=False,subdivisions=2,*,quadratic=False):
@@ -57,10 +58,12 @@ if __name__ == '__main__':
         'zero_friction':replace(base,bottom_platen_contact='frictional',top_platen_contact='frictional',bottom_platen_friction_coeff=0.,top_platen_friction_coeff=0.),
     }
     report={}
+    output=verification_path('kratos-cases',directory=True)
+    output.mkdir(parents=True,exist_ok=True)
     for name,settings in cases.items():
         mesh=cube_mesh(settings.mesh_type.startswith('TET'),subdivisions=round(1/settings.mesh_resolution),
                        quadratic=settings.mesh_type in ('HEX20','TET10'))
-        target=ROOT/'build/kratos-cases'/name
+        target=output/(name+'_x' if sys.platform=='win32' else name)
         export_kratos(mesh,settings,target)
         with (target/'driver.log').open('w') as log:
             run=subprocess.run([str(python),'kratos_driver.py'],cwd=target,stdout=log,stderr=subprocess.STDOUT,env={**os.environ,'OMP_NUM_THREADS':'1'},timeout=120)
@@ -78,5 +81,5 @@ if __name__ == '__main__':
             reader.equivalent_stress(reader.nsets-1,mesh.grid.point_data['ansys_node_num'])
             report[name]={'passed':bool(passed),'steps':reader.nsets,'force':-top,'relative_force_imbalance':error}
         print(name,json.dumps(report[name]),flush=True)
-    (ROOT/'build/kratos-real-solver-tests.json').write_text(json.dumps(report,indent=2)+'\n')
+    verification_path('kratos-real-solver-tests.json').write_text(json.dumps(report,indent=2)+'\n')
     raise SystemExit(0 if all(v['passed'] for v in report.values()) else 1)

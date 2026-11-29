@@ -15,6 +15,7 @@ from kratos_export import export_kratos
 from kratos_backend import KratosResults,KratosBackend
 from solver_api import AnalysisRequest,KRATOS_CAPABILITIES
 from nonlinear_compression import extract_curve,export_graphs
+from tools.kratos_validation_paths import verification_path
 
 
 def main():
@@ -31,7 +32,10 @@ def main():
     parser.add_argument('--transport',choices=['auto','winscp','ssh'],default='winscp')
     args=parser.parse_args()
     root=Path(__file__).resolve().parents[1]
-    folder=root/'build/kratos-standard-cases'/(args.case+'_'+args.loading_mode+'_'+args.mesh_type+'_'+datetime.now().strftime('%Y%m%d_%H%M%S_%f'))
+    run_name=f"{args.case}_{args.loading_mode}_{args.mesh_type}_{datetime.now():%Y%m%d_%H%M%S_%f}"
+    if sys.platform=='win32':
+        run_name+='_x'
+    folder=verification_path('kratos-standard-cases',directory=True)/run_name
     settings=replace(apply_profile(Settings(),'astm_e8_subsize' if args.case=='tension' else 'iso178_preferred'),
         solver_backend='kratos',material_model='linear_elastic',young_modulus=2000.,poisson_ratio=0.,
         cores=1,substeps=4,compression=.1 if args.case=='flexure' else .01,

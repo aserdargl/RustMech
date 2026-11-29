@@ -13,6 +13,7 @@ from kratos_results_view import KratosResultsDialog
 from nonlinear_compression import extract_curve, export_graphs, export_field_results
 from model import settings_from_dict
 from tools.verify_kratos_pipeline import cube_mesh
+from tools.kratos_validation_paths import verification_path
 from window_state import WindowStateStore
 from types import SimpleNamespace
 import pyvista as pv
@@ -29,9 +30,11 @@ if args.report:
     reader=KratosResults(raw/'results',mesh)
     graphs,fields,reactions=(saved[key] for key in ('graphs','fields','reactions'))
 else:
-    raw=root/'build/kratos-cases/elastic'
-    folder=root/'build/kratos-ui-check'
-    folder.mkdir(exist_ok=True)
+    raw=verification_path('kratos-cases',directory=True)/('elastic_x' if sys.platform=='win32' else 'elastic')
+    if not (raw/'results/manifest.json').is_file():
+        raw=root/'build/kratos-cases/elastic'
+    folder=verification_path('kratos-ui-check',directory=True)
+    folder.mkdir(parents=True,exist_ok=True)
     for name in ('03_Results','04_Graphs'):(folder/name).mkdir(exist_ok=True)
     settings=settings_from_dict(json.loads((raw/'input.json').read_text())['settings'])
     mesh=cube_mesh()
@@ -41,7 +44,12 @@ else:
     fields=export_field_results(reader,mesh,folder/'03_Results',images=False)
     (folder/'summary.json').write_text(json.dumps({'solver_diagnostics':{'local_directory':str(raw)},'graphs':graphs,'fields':fields}))
 app=QApplication.instance() or QApplication([])
-with TemporaryDirectory() as temp:
+temp_options={}
+if sys.platform=='win32':
+    scratch=verification_path('kratos-ui-settings',directory=True)
+    scratch.mkdir(parents=True,exist_ok=True)
+    temp_options={'dir':scratch,'suffix':'_x'}
+with TemporaryDirectory(**temp_options) as temp:
     store=WindowStateStore(app,QSettings(str(Path(temp)/'ui.ini'),QSettings.Format.IniFormat))
     first=KratosResultsDialog(folder)
     first.show();app.processEvents()
