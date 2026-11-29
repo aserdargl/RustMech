@@ -8,31 +8,40 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from model import Settings, settings_from_dict
 from kratos_backend import KratosBackend
 from solver_api import AnalysisRequest
+from tools.kratos_validation_paths import recovery_marker, verification_path
 from tools.verify_kratos_pipeline import cube_mesh
 
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--resume',type=Path)
 parser.add_argument('--full-report',action='store_true')
 args=parser.parse_args()
-root=Path(__file__).resolve().parents[1]
+stamp=datetime.now()
+run_name=stamp.strftime('%Y%m%d_%H%M%S_%f_x' if sys.platform=='win32' else '%Y%m%d_%H%M%S')
+run_folder=verification_path('truba-runs',directory=True)/run_name
 if args.resume:
     record=json.loads(args.resume.read_text())
     local=Path(record['local_directory'])
-    settings=settings_from_dict(json.loads((local/'input.json').read_text())['settings'])
-    subdivisions=json.loads((local/'input.json').read_text())['mesh_metadata']['subdivisions']
+    payload=json.loads((local/'input.json').read_text())
+    settings=settings_from_dict(payload['settings'])
+    subdivisions=payload['mesh_metadata']['subdivisions']
 else:
-    local=root/'build/truba-runs'/datetime.now().strftime('%Y%m%d_%H%M%S')
+    local=run_folder
     subdivisions=4
     settings=Settings(size=1,cell_size=1,mesh_resolution=.25,compression=.001,substeps=2,cores=4,
                       solver_backend='kratos',material_model='linear_elastic',young_modulus=1000,
                       self_contact_mode='disabled',bottom_platen_contact='frictionless',top_platen_contact='frictionless',
                       truba_transport='winscp',truba_walltime='00:05:00')
-backend=KratosBackend(marker=root/'build/truba-pilot-current.json')
+marker=recovery_marker('truba-pilot-current.json',local)
+backend=KratosBackend(marker=marker)
 request=AnalysisRequest(settings,cube_mesh(subdivisions=subdivisions),local)
 if args.full_report:
     from nonlinear_compression import run_analysis, resume_kratos_analysis
-    folder=resume_kratos_analysis(args.resume,job_marker=root/'build/truba-pilot-current.json') if args.resume else run_analysis(settings,request.mesh,backend)
-    (root/'build/truba-retrieved-report.txt').write_text(str(folder),encoding='utf-8')
+    report_folder=run_folder if sys.platform=='win32' else None
+    if args.resume:
+        folder=resume_kratos_analysis(args.resume,job_marker=marker,result_folder=report_folder)
+    else:
+        folder=run_analysis(settings,request.mesh,backend,result_folder=report_folder)
+    verification_path('truba-retrieved-report.txt').write_text(str(folder),encoding='utf-8')
     report=json.loads((folder/'summary.json').read_text())
     force=report['graphs']['final_force_N']
     passed=report['status']=='completed' and abs(force-1)<.02 and report['reactions']['maximum_relative_force_imbalance']<.01

@@ -147,7 +147,7 @@ def run_analysis(
         raise
 
 
-def resume_kratos_analysis(record_path,remote_auth=None,job_marker=None):
+def resume_kratos_analysis(record_path,remote_auth=None,job_marker=None,*,result_folder=None):
     from kratos_backend import KratosBackend
     record=json.loads(Path(record_path).read_text(encoding="utf-8"))
     local=Path(record["local_directory"])
@@ -164,7 +164,7 @@ def resume_kratos_analysis(record_path,remote_auth=None,job_marker=None):
     class ResumedBackend(KratosBackend):
         def solve(self,request):
             return self.resume(AnalysisRequest(request.settings,request.mesh,local))
-    return run_analysis(settings,mesh,ResumedBackend(remote_auth,job_marker))
+    return run_analysis(settings,mesh,ResumedBackend(remote_auth,job_marker),result_folder=result_folder)
 
 
 def run_batch_experiment(
