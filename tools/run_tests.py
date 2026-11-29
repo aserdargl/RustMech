@@ -59,7 +59,12 @@ def main():
     ap.add_argument("-k", dest="only", help="yalniz adinda bu metin gecen dosyalar")
     a = ap.parse_args()
     failed = 0
-    with tempfile.TemporaryDirectory(prefix="rustmech-tests-") as scratch:
+    scratch_root = None
+    if os.name == "nt":
+        scratch_root = Path("C:/test/test_rustmech/temp_test_x")
+        scratch_root.mkdir(parents=True, exist_ok=True)
+    suffix = "_x" if scratch_root is not None else ""
+    with tempfile.TemporaryDirectory(prefix="rustmech-tests-", suffix=suffix, dir=scratch_root) as scratch:
         for name in select(a.group, a.only):
             env = dict(os.environ, RUSTMECH_OFFLINE=os.environ.get("RUSTMECH_OFFLINE", "1"),
                        PYTHONIOENCODING="utf-8")
@@ -67,8 +72,9 @@ def main():
                 env.pop("QT_QPA_PLATFORM", None)
             else:
                 env.setdefault("QT_QPA_PLATFORM", OFFSCREEN)
+            module_scratch = Path(scratch) / (name + suffix)
             command = [a.python, "-m", "pytest", "-q", "-p", "no:cacheprovider",
-                       "--basetemp", str(Path(scratch) / name), f"tests/{name}.py"]
+                       "--basetemp", str(module_scratch), f"tests/{name}.py"]
             t0 = time.time()
             try:
                 r = subprocess.run(command, cwd=ROOT, env=env, capture_output=True,
