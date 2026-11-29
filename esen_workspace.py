@@ -52,6 +52,7 @@ QFrame[esenCard="sourceCollapsed"] { background: #DCEBFA; border: 1px solid #B9C
 #esenWorkspace QPlainTextEdit { font-family: Consolas; font-size: 12px; }
 #esenFieldLabel { color: #475569; font-size: 11px; }
 #esenWorkspace QPushButton { padding: 0 7px; }
+#esenWorkspace QPushButton#mdFileIcon { padding: 0; }
 #mdCompositionDivider { background: #D5DBE2; border: none; }
 #mdPeriodicTable QToolButton { padding: 0; min-height: -1px; max-height: -1px; }
 #mdPeriodicTable QToolButton[elementFamily]::menu-indicator { image: none; width: 0; height: 0; }
@@ -108,6 +109,15 @@ def command(text, slot=None, *, role="", hint=""):
         button.setToolTip(hint)
     if slot is not None:
         button.clicked.connect(slot)
+    return button
+
+
+def md_file_command(name, icon, slot=None, *, hint=""):
+    button = command("", slot, role="mdFileIcon", hint=hint or name)
+    button.setAccessibleName(name)
+    button.setIcon(icon)
+    button.setIconSize(QSize(16, 16))
+    button.setFixedWidth(CONTROL_HEIGHT + 7)
     return button
 
 
@@ -448,7 +458,6 @@ class EsenWorkspace(QDialog):
         controls.addWidget(self.md_form)
         controls.addStretch()
         settings_layout.addLayout(controls, 1)
-        self.md_settings_form = form
         sections.addWidget(inputs)
 
         file_rows = QGridLayout()
@@ -459,8 +468,15 @@ class EsenWorkspace(QDialog):
 
         self.md_project_path = QLineEdit(str(self.md_project_folder or ""))
         self.md_project_path.setReadOnly(True)
-        self.md_pick_project = command("Folder", self._choose_md_project)
-        file_rows.addWidget(self._form_label("Project Folder", self.md_project_path), 0, 0)
+        self.md_project_path.setAccessibleName("Project Folder")
+        folder_icon = QIcon(str(Path(__file__).resolve().parent / "assets" / "ui" / "folder.svg"))
+        browse_icon = self.style().standardIcon(QStyle.StandardPixmap.SP_DirOpenIcon)
+        self.md_pick_project = md_file_command("Choose Project Folder", browse_icon, self._choose_md_project)
+        project_label = self._form_label("Project Folder", self.md_project_path)
+        project_label.setAccessibleName("Project Folder")
+        project_label.setFixedHeight(CONTROL_HEIGHT)
+        project_label.setPixmap(folder_icon.pixmap(QSize(16, 16), self.devicePixelRatioF()))
+        file_rows.addWidget(project_label, 0, 0, Qt.AlignmentFlag.AlignVCenter)
         file_rows.addWidget(self.md_project_path, 0, 1)
         file_rows.addWidget(self.md_pick_project, 0, 2, Qt.AlignmentFlag.AlignLeft)
 
@@ -471,8 +487,14 @@ class EsenWorkspace(QDialog):
             field.setText(str(self.preferences.value(f"esen/md/{key}", "")))
             field.setToolTip(field.text())
             setattr(self, f"md_{key}", field)
-            pick = command("Browse", lambda _checked=False, k=key, label=title: self._pick_md_meam(k, label))
-            sources = command("Sources", hint="Find the MEAM library and parameters supplied together for your alloy.")
+            browse_name = "Browse MEAM Library" if key == "library" else "Browse MEAM Parameters"
+            pick = md_file_command(browse_name, browse_icon,
+                                   lambda _checked=False, k=key, label=title: self._pick_md_meam(k, label))
+            source_name = "MEAM Library Sources" if key == "library" else "MEAM Parameter Sources"
+            sources = md_file_command(
+                source_name, open_source_icon(),
+                hint="Find the MEAM library and parameters supplied together for your alloy.",
+            )
             menu = QMenu(sources)
             for label, url in (
                 ("LAMMPS Potential Files", "https://github.com/lammps/lammps/tree/develop/potentials"),
@@ -481,7 +503,6 @@ class EsenWorkspace(QDialog):
             ):
                 menu.addAction(label, lambda _checked=False, link=url: QDesktopServices.openUrl(QUrl(link)))
             sources.setMenu(menu)
-            sources.setAccessibleName("MEAM Library Sources" if key == "library" else "MEAM Parameter Sources")
             self.md_file_buttons.extend((pick, sources))
             file_rows.addWidget(self._form_label(title, field), row, 0)
             file_rows.addWidget(field, row, 1)
@@ -496,42 +517,51 @@ class EsenWorkspace(QDialog):
         self.md_crystal = compact_combo((("BCC Single Crystal", "single"), ("BCC Polycrystal", "poly")))
         self._form_row(form, "Crystal Type", self.md_crystal)
 
+        numbers = QHBoxLayout()
+        numbers.setSpacing(14)
+        box_form = QFormLayout()
+        self.md_model_form = QFormLayout()
+        for column in (box_form, self.md_model_form):
+            configure_form(column)
+            numbers.addLayout(column)
+        numbers.addStretch()
+        form.addRow(numbers)
+
         self.md_dimensions = []
-        for (axis, label), default in zip((("x", "Box Length X"), ("y", "Box Length Y"), ("z", "Box Length Z")),
-                                          DEFAULT_MD_PROJECT.dimensions):
+        for (axis, label, name), default in zip(
+            (("x", "Box X", "Box Length X"), ("y", "Box Y", "Box Length Y"), ("z", "Box Z", "Box Length Z")),
+            DEFAULT_MD_PROJECT.dimensions,
+        ):
             dimension = CompactDoubleSpinBox()
             dimension.setDecimals(5)
             dimension.setRange(0.00001, 10_000)
             dimension.setSingleStep(0.1)
             dimension.setValue(self.preferences.value(f"esen/md/box/{axis}", default, type=float))
-            self._form_row(form, label, dimension, field_layout=stepper_with_unit(dimension, "nm"))
+            self._md_number_row(box_form, label, name, dimension, "nm")
             dimension.editingFinished.connect(
                 lambda field=dimension, key=axis: self._save_md_draft_setting(f"box/{key}", field.value())
             )
             self.md_dimensions.append(dimension)
-        self.md_grains = CompactSpinBox()
-        self.md_grains.setRange(2, md.MAX_GRAINS)
-        self.md_grains.setValue(DEFAULT_MD_PROJECT.grains)
-        self.md_grains.setToolTip("Number of Voronoi grains in the periodic box.")
-        self._form_row(form, "Grain Count", self.md_grains)
         self.md_lattice = CompactDoubleSpinBox()
         self.md_lattice.setDecimals(4)
         self.md_lattice.setRange(0.0001, 100.0)
         self.md_lattice.setValue(DEFAULT_MD_PROJECT.lattice)
-        self._form_row(form, "Lattice Parameter", self.md_lattice,
-                       field_layout=stepper_with_unit(self.md_lattice, "Å"))
+        self._md_number_row(self.md_model_form, "Lattice", "Lattice Parameter", self.md_lattice, "Å")
         self.md_temperature = CompactSpinBox()
         self.md_temperature.setRange(1, 10000)
         self.md_temperature.setValue(DEFAULT_MD_PROJECT.temperature)
-        self._form_row(form, "Temperature", self.md_temperature,
-                       field_layout=stepper_with_unit(self.md_temperature, "K"))
+        self._md_number_row(self.md_model_form, "Temp.", "Temperature", self.md_temperature, "K")
+        self.md_grains = CompactSpinBox()
+        self.md_grains.setRange(2, md.MAX_GRAINS)
+        self.md_grains.setValue(DEFAULT_MD_PROJECT.grains)
+        self.md_grains.setToolTip("Number of Voronoi grains in the periodic box.")
+        self._md_number_row(self.md_model_form, "Grains", "Grain Count", self.md_grains)
         self.md_seed = CompactSpinBox()
         self.md_seed.setRange(1, 900_000_000)
         self.md_seed.setValue(DEFAULT_MD_PROJECT.seed)
-        self._form_row(form, "Random Seed", self.md_seed)
+        self._md_number_row(self.md_model_form, "Seed", "Random Seed", self.md_seed)
         self.md_elements.changed.connect(self._md_preview)
         for stepper in self._md_project_number_fields():
-            stepper.setFixedWidth(128)  # Leave room for the full nine-digit seed.
             stepper.editingFinished.connect(self._md_preview)
         self.md_order.editingFinished.connect(self._save_md_order)
 
@@ -1185,7 +1215,7 @@ class EsenWorkspace(QDialog):
         return " × ".join(f"{edge / 10:.5f}".rstrip("0").rstrip(".") for edge in box) + " nm"
 
     def _md_preview(self):
-        self.md_settings_form.setRowVisible(self.md_grains, self.md_crystal.currentData() == "poly")
+        self.md_model_form.setRowVisible(self.md_grains, self.md_crystal.currentData() == "poly")
         try:
             model = self._md_model()
         except ValueError as error:
@@ -1372,8 +1402,7 @@ class EsenWorkspace(QDialog):
         self.md_local_note.setText(f"{status}\n{work}")
 
     def _size_command_buttons(self):
-        file_buttons = (self.md_pick_project, *self.md_file_buttons, *self.md_run_path_buttons)
-        for group in (file_buttons, self.md_plan_buttons, (self.md_run, self.md_open_run)):
+        for group in (self.md_run_path_buttons, self.md_plan_buttons, (self.md_run, self.md_open_run)):
             width = max(button.sizeHint().width() for button in group) + 2
             for button in group:
                 button.setFixedWidth(width)
@@ -1392,6 +1421,15 @@ class EsenWorkspace(QDialog):
 
     def _form_row(self, form, name, field, *, field_layout=None):
         form.addRow(self._form_label(name, field), field if field_layout is None else field_layout)
+
+    def _md_number_row(self, form, short_name, name, field, unit=""):
+        label = self._form_label(short_name, field)
+        label.setFixedWidth(56)
+        label.setFixedHeight(CONTROL_HEIGHT)
+        label.setToolTip(name)
+        field.lineEdit().setAccessibleName(name)
+        field.setFixedWidth(88)
+        form.addRow(label, stepper_with_unit(field, unit) if unit else field)
 
     def _load_active_jobs(self):
         for path in self.history_root.glob("*/job.json"):

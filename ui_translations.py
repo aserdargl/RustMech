@@ -83,12 +83,16 @@ BCC Single Crystal|BCC Tek Kristal
 BCC Polycrystal|BCC Polikristal
 Crystal Type|Kristal Tipi
 Grain Count|Tane Sayısı
+Grains|Tane
 Number of Voronoi grains in the periodic box.|Periyodik kutudaki Voronoi tane sayısı.
 Box Dimensions|Kutu Boyutları
 Requested Box Dimensions|Girilen Kutu Boyutları
 Box Length X|Kutu Boyutu X
 Box Length Y|Kutu Boyutu Y
 Box Length Z|Kutu Boyutu Z
+Box X|Kutu X
+Box Y|Kutu Y
+Box Z|Kutu Z
 Estimated Atom Count|Tahmini Atom Sayısı
 Each box dimension must be at least one lattice parameter.|Her kutu boyutu en az kafes parametresi kadar olmalı.
 For a 3D polycrystal, each box dimension must exceed one lattice parameter.|Üç boyutlu polikristal için her kutu boyutu kafes parametresinden büyük olmalı.
@@ -124,12 +128,16 @@ Add at least one element.|En az bir element ekleyin.
 Target Atom Count|Hedef Atom Sayısı
 Generated Atom Count|Üretilecek Atom Sayısı
 Lattice Parameter|Kafes Parametresi
+Lattice|Kafes
 Temperature|Sıcaklık
+Temp.|Sıc.
 Random seed|Rastgele tohum
 Random Seed|Rastgele Tohum
 TRUBA Queue|TRUBA Kuyruğu
 MEAM Library|MEAM Kütüphanesi
 MEAM Parameters|MEAM Parametreleri
+Browse MEAM Library|MEAM Kütüphanesini Seç
+Browse MEAM Parameters|MEAM Parametrelerini Seç
 Sources|Kaynaklar
 Find the MEAM library and parameters supplied together for your alloy.|Alaşımınız için birlikte yayımlanan MEAM kütüphanesini ve parametre dosyasını bulun.
 NIST MEAM Potentials|NIST MEAM Potansiyelleri
