@@ -6,7 +6,8 @@ from ctypes import wintypes
 from pathlib import Path
 from unittest.mock import patch
 
-from PySide6.QtCore import QMargins, QPoint, QSettings, Qt
+from PySide6.QtCore import QMargins, QPoint, QRect, QSettings, Qt
+from PySide6.QtGui import QColor, QFont, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QDialog, QFileDialog, QMainWindow, QMenu, QMessageBox, QSplitter, QVBoxLayout, QWidget,
 )
@@ -188,6 +189,10 @@ class WindowStateTests(unittest.TestCase):
         # A native viewport can create the HWND before the owner is shown.
         main = QMainWindow()
         main.setCentralWidget(QWidget())
+        main.setWindowTitle("Caption reference")
+        artwork = QPixmap(48, 48)
+        artwork.fill(QColor("#2563EB"))
+        main.setWindowIcon(QIcon(artwork))
         main.resize(640, 440)
         main.move(80, 90)
         main.ensurePolished()
@@ -250,7 +255,7 @@ class WindowStateTests(unittest.TestCase):
             if service._native_frame is None:
                 self.assertTrue(outline.isVisible())
                 image = outline.grab().toImage()
-                self.assertEqual(image.pixelColor(image.width() // 2, 0).name(), "#64748b")
+                self.assertEqual(image.pixelColor(image.width() // 2, 0).name(), "#8793a1")
             else:
                 self.assertIsNone(outline)
                 get_attribute = ctypes.windll.dwmapi.DwmGetWindowAttribute
@@ -277,11 +282,15 @@ class WindowStateTests(unittest.TestCase):
         assert_integrated_frame(main)
         caption = main.property(CAPTION_PROPERTY)
         self.assertEqual(caption.x(), 1)
-        self.assertEqual(main.contentsMargins() - caption.base_margins, QMargins(1, 26, 1, 1))
+        self.assertEqual(main.contentsMargins() - caption.base_margins, QMargins(1, 36, 1, 1))
+        self.assertEqual(caption.icon_rect(), QRect(8, 11, 20, 20))
+        self.assertEqual(caption._title_font.family(), "Segoe UI")
+        self.assertEqual(caption._title_font.pointSizeF(), 9.5)
+        self.assertEqual(caption._title_font.weight(), QFont.Weight.Normal)
         buttons = caption.findChildren(CaptionButton)
         self.assertEqual([button.action for button in buttons], ["pin", "minimize", "maximize", "close"])
         self.assertEqual([button.x() for button in buttons], list(range(caption.width() - 100, caption.width(), 25)))
-        self.assertTrue(all(button.width() == button.height() == 25 for button in buttons))
+        self.assertTrue(all((button.width(), button.height()) == (25, 35) for button in buttons))
         self.assertGreaterEqual(main.centralWidget().y(), caption.geometry().bottom() + 1)
         assert_frame_decoration(main)
         if service._native_frame is not None:
@@ -297,6 +306,7 @@ class WindowStateTests(unittest.TestCase):
             for point, expected_hit in (
                 (QPoint(1, 1), 13),
                 (caption.pos() + QPoint(80, 12), 2),
+                (caption.pos() + caption.icon_rect().center(), 3),
                 (caption.pos() + caption.pin.geometry().center(), 1),
             ):
                 x = origin.x + round(point.x() * ratio)
@@ -364,6 +374,7 @@ class WindowStateTests(unittest.TestCase):
         modeless.ensurePolished()
         modeless.setWindowFlag(Qt.WindowType.WindowMinimizeButtonHint)
         modeless.resize(400, 300)
+        modeless.move(85, 95)
         self.windows.append(modeless)
         modeless.show()
         self.app.processEvents()

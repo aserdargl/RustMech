@@ -560,7 +560,7 @@ class TrubaSyncWindow(QDialog):
         if chooser:
             attribute, label = chooser
             menu = QMenu(button)
-            choose = menu.addAction(label, lambda: self._choose_local_folder(attribute, path, label))
+            choose = menu.addAction(label, lambda: self._choose_local_folder(attribute, path, label, button.icon()))
             button.clicked.connect(lambda: self._open_local_folder(path, choose))
             button.setToolTip("Open in File Explorer. Right-click to choose a folder.")
             button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -690,8 +690,10 @@ class TrubaSyncWindow(QDialog):
             path.show_folder(folder)
             view.show_folder(folder)
 
-    def _choose_local_folder(self, attribute, path, title):
-        chosen = QFileDialog.getExistingDirectory(self, title, path.folder or self.input_path.folder)
+    def _choose_local_folder(self, attribute, path, title, icon):
+        chosen = QFileDialog.getExistingDirectory(
+            self, title, path.folder or self.input_path.folder, window_icon=icon,
+        )
         if chosen:
             setattr(self, attribute, chosen)
             self._select(self.job_table.currentRow())
@@ -747,6 +749,7 @@ class TrubaSyncWindow(QDialog):
         if auth is None:
             return
         start = self.remote.request[1] if self.remote.request else f"/arf/scratch/{auth.username}"
+        self.folder_dialog.setWindowIcon(self.remote_button.icon())
         folder = self.folder_dialog.choose(auth, start)
         if folder and self.session.analysis_auth() == auth:
             self._set_remote_folder(folder)

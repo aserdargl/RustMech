@@ -1231,6 +1231,7 @@ class NewDoePage(QWidget):
         parallel = (self._parallel_experiments.get(operation, 1) if self.preferences is None else
                     self.preferences.value(f"{key}/parallelExperiments", 1, type=int))
         dialog = DoeRunDialog(self, *self.run_options(operation), parallel, run=run)
+        dialog.setWindowIcon(self.run_settings.icon())
 
         def confirm():
             target, size = dialog.target.currentData(), dialog.batch_size.value()

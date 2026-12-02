@@ -9,8 +9,18 @@ from PySide6.QtCore import QAbstractNativeEventFilter, QEvent, QMargins, QObject
 from PySide6.QtGui import QColor, QCursor, QFont, QPainter, QPainterPath, QPen, QRegion
 from PySide6.QtWidgets import QAbstractButton, QDialog, QHBoxLayout, QMainWindow, QWidget
 
+from window_icon import set_square_window_icon
 
-CAPTION_HEIGHT = 25
+CAPTION_HEIGHT = 35
+CAPTION_ACTION_WIDTH = 25
+CAPTION_BACKGROUND = "#EFEFEF"
+CAPTION_SEPARATOR = "#D5DBE2"
+CAPTION_TITLE_INSET = 4
+CAPTION_TITLE_POINT_SIZE = 9.5
+CAPTION_ICON_INSET = 8
+CAPTION_ICON_SIZE = 20
+CAPTION_ICON_GAP = 3
+CAPTION_ICON_BOTTOM_PADDING = 3
 FRAME_GRIP = 4
 FRAME_INSET = 1
 CAPTION_PROPERTY = "rustmechCaption"
@@ -43,7 +53,7 @@ DWMWA_WINDOW_CORNER_PREFERENCE = 33
 DWMWA_BORDER_COLOR = 34
 DWMNCRP_ENABLED = 2
 DWMWCP_ROUND = 2
-FRAME_BORDER_COLOR = 0x00A0A0A0
+FRAME_BORDER_COLOR = 0x00A19387  # Native COLORREF for #8793A1.
 ACTION_HINTS = (
     ("minimize", Qt.WindowType.WindowMinimizeButtonHint),
     ("maximize", Qt.WindowType.WindowMaximizeButtonHint),
@@ -304,7 +314,7 @@ class WindowsCaptionFrame(QAbstractNativeEventFilter):
         if not caption.rect().contains(position) or position.x() >= caption.pin.x():
             return True, HTCLIENT
         if (window.windowFlags() & Qt.WindowType.WindowSystemMenuHint
-                and not window.windowIcon().isNull() and QRect(8, 4, 16, 16).contains(position)):
+                and not window.windowIcon().isNull() and caption.icon_rect().contains(position)):
             return True, HTSYSMENU
         return True, HTCAPTION
 
@@ -316,7 +326,7 @@ class CaptionButton(QAbstractButton):
         self.setObjectName("WindowCaption" + action.title())
         self.setAccessibleName(label)
         self.setToolTip(label)
-        self.setFixedSize(CAPTION_HEIGHT, CAPTION_HEIGHT)
+        self.setFixedSize(CAPTION_ACTION_WIDTH, CAPTION_HEIGHT)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setMouseTracking(True)
 
@@ -392,7 +402,7 @@ class WindowOutline(QWidget):
 
     def paintEvent(self, event):
         painter = QPainter(self)
-        painter.setPen(QColor("#64748B"))
+        painter.setPen(QColor("#8793A1"))
         painter.drawRect(self.rect().adjusted(0, 0, -1, -1))
 
 
@@ -404,7 +414,8 @@ class WindowCaption(QWidget):
         self.base_margins = window.contentsMargins()
         self.setObjectName("integratedWindowCaption")
         self.setFixedHeight(CAPTION_HEIGHT)
-        self._title_font = QFont("Segoe UI", 9)
+        self._title_font = QFont("Segoe UI", weight=QFont.Weight.Normal)
+        self._title_font.setPointSizeF(CAPTION_TITLE_POINT_SIZE)
         controls = QHBoxLayout(self)
         controls.setContentsMargins(0, 0, 0, 0)
         controls.setSpacing(0)
@@ -459,22 +470,32 @@ class WindowCaption(QWidget):
         else:
             window.showMaximized()
 
+    def icon_rect(self):
+        top = self.height() - 1 - CAPTION_ICON_BOTTOM_PADDING - CAPTION_ICON_SIZE
+        return QRect(CAPTION_ICON_INSET, top, CAPTION_ICON_SIZE, CAPTION_ICON_SIZE)
+
     def paintEvent(self, event):
         window = self.window()
         painter = QPainter(self)
-        painter.fillRect(self.rect(), window.palette().window())
-        painter.fillRect(0, self.height() - 1, self.width(), 1, QColor("#D5DBE2"))
+        title_height = self.height() - 1
+        painter.fillRect(event.rect(), QColor(CAPTION_BACKGROUND))
+        painter.fillRect(0, title_height, self.width(), 1, QColor(CAPTION_SEPARATOR))
         painter.setFont(self._title_font)
         painter.setPen(window.palette().windowText().color())
-        left = 8
+        left = CAPTION_TITLE_INSET
         icon = window.windowIcon()
+        icon_rect = self.icon_rect()
         if not icon.isNull():
-            icon.paint(painter, left, 4, 16, 16)
-            left += 21
-        title_rect = QRect(left, 0, max(0, self.pin.x() - left - 5), self.height())
-        title = painter.fontMetrics().elidedText(window.windowTitle(), Qt.TextElideMode.ElideRight,
-                                                 title_rect.width())
-        painter.drawText(title_rect, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, title)
+            icon.paint(painter, icon_rect)
+            left = icon_rect.right() + 1 + CAPTION_ICON_GAP
+        title_rect = QRect(left, 0, max(0, self.pin.x() - left - CAPTION_ICON_GAP), title_height)
+        metrics = painter.fontMetrics()
+        title = metrics.elidedText(window.windowTitle(), Qt.TextElideMode.ElideRight, title_rect.width())
+        ink = metrics.tightBoundingRect(title)
+        baseline = icon_rect.y() + icon_rect.height() / 2 - (ink.top() + ink.height() / 2)
+        ratio = painter.device().devicePixelRatioF()
+        painter.setClipRect(title_rect)
+        painter.drawText(QPointF(left, round(baseline * ratio) / ratio), title)
 
     def mousePressEvent(self, event):
         handle = self.window().windowHandle()
@@ -511,6 +532,7 @@ class WindowCaptionService(QObject):
         flags = window.windowFlags()
         if self._native_frame is None and not window.isVisible():
             window.setWindowFlag(Qt.WindowType.FramelessWindowHint)
+        set_square_window_icon(window)
         caption = WindowCaption(window, flags, self._native_frame)
         setattr(window, CAPTION_PROPERTY, caption)
         window.setProperty(CAPTION_PROPERTY, caption)
@@ -579,6 +601,8 @@ class WindowCaptionService(QObject):
             # widget before caption installation. Show is the final fallback.
             caption = self._attach(watched)
         if kind in LAYOUT_EVENTS:
+            if kind == QEvent.Type.WindowIconChange:
+                set_square_window_icon(watched)
             self._update_layout(watched, caption)
             if kind in FRAME_EVENTS and watched.internalWinId():
                 if self._native_frame is not None:

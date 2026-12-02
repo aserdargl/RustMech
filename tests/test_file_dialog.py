@@ -151,7 +151,7 @@ def test_picker_navigation_and_geometry(picker_app, tmp_path, method):
         assert visits[0] == visits[1]
         _, hidden, file_list_left, caption_height, shortcut, entered, back, forward, address, still_open = visits[0]
         assert hidden and file_list_left < 25
-        assert caption_height == 25 and shortcut and still_open
+        assert caption_height == 35 and shortcut and still_open
         assert (entered, back, forward, address) == (nested, tmp_path, nested, tmp_path)
     finally:
         owner.close()

@@ -66,7 +66,7 @@ class NewDoeTests(unittest.TestCase):
         initial_names = page.sheet.names[:]
         page.rename.click()
         dialog, = (item for item in page.findChildren(DoeRenameDialog) if item.isVisible())
-        self.assertEqual(dialog.property(CAPTION_PROPERTY).height(), 25)
+        self.assertEqual(dialog.property(CAPTION_PROPERTY).height(), 35)
         dialog.setGeometry(100, 105, 550, 375)
         self.app.processEvents()
         bounds = dialog.geometry()
@@ -879,8 +879,8 @@ class NewDoeTests(unittest.TestCase):
         from window_caption import CAPTION_PROPERTY
 
         page = self.page()
-        self.assertEqual(self.window.property(CAPTION_PROPERTY).height(), 25)
-        self.assertEqual(page.window().property(CAPTION_PROPERTY).height(), 25)
+        self.assertEqual(self.window.property(CAPTION_PROPERTY).height(), 35)
+        self.assertEqual(page.window().property(CAPTION_PROPERTY).height(), 35)
         fields = {factor.path[-1]: factor for factor in page.factors}
         family_picker = fields["structure_family"].fixed
         structure = fields["structure_name"]
@@ -1534,6 +1534,7 @@ class NewDoeTests(unittest.TestCase):
 
     def test_run_settings_are_saved_per_analysis_and_restore_window_bounds(self):
         from new_doe_page import DoeRunDialog, NewDoePage
+        from window_icon import square_window_icon
 
         page = self.page()
         page.preferences.setValue("doe/pairTrubaExperiments/fft_solve", False)
@@ -1543,7 +1544,8 @@ class NewDoeTests(unittest.TestCase):
             self.assertEqual(dialog.batch_size.value(), 1)
             self.assertFalse(dialog.batch_size.isEnabled())
             self.assertFalse(page.run_settings.icon().isNull())
-            self.assertEqual(dialog.rustmechCaption.height(), 25)
+            self.assertEqual(dialog.windowIcon().cacheKey(), square_window_icon(page.run_settings.icon()).cacheKey())
+            self.assertEqual(dialog.rustmechCaption.height(), 35)
             dialog.target.setCurrentIndex(dialog.target.findData("truba"))
             dialog.batch_size.lineEdit().selectAll()
             QTest.keyClicks(dialog.batch_size.lineEdit(), "3")
@@ -1585,7 +1587,7 @@ class NewDoeTests(unittest.TestCase):
         first.move(45, 55)
         self.app.processEvents()
         expected = first.geometry()
-        self.assertEqual(first.rustmechCaption.height(), 25)
+        self.assertEqual(first.rustmechCaption.height(), 35)
         first.showMaximized()
         self.app.processEvents()
         first.close()

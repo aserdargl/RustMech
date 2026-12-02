@@ -5,6 +5,7 @@ from pathlib import Path
 
 from PySide6.QtGui import QIcon
 
+from window_icon import square_window_icon
 
 WINDOWS_APP_ID = "RustMech.Desktop"
 ICON_PATH = Path(__file__).resolve().parent / "assets" / "ui" / "rustmech.ico"
@@ -27,4 +28,4 @@ def configure_application(app, *, name="RustMech", app_id=WINDOWS_APP_ID, settin
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(app_id)
     app.setApplicationName(name)
     app.setApplicationDisplayName(name)
-    app.setWindowIcon(QIcon(str(ICON_PATH)))
+    app.setWindowIcon(square_window_icon(QIcon(str(ICON_PATH))))

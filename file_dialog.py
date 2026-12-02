@@ -254,7 +254,7 @@ class QFileDialog(QtFileDialog):
         return super().nativeEvent(event_type, message)
 
     @classmethod
-    def _choose(cls, parent, title, directory, filters, mode, *, save=False, default_suffix=""):
+    def _choose(cls, parent, title, directory, filters, mode, *, save=False, default_suffix="", window_icon=None):
         settings = _dialog_settings()
         owner = type(parent).__name__ if parent is not None else "default"
         action = "save" if save else "open"
@@ -273,6 +273,8 @@ class QFileDialog(QtFileDialog):
         dialog.setOption(cls.Option.DontUseNativeDialog)
         dialog.setAcceptMode(cls.AcceptMode.AcceptSave if save else cls.AcceptMode.AcceptOpen)
         dialog.setFileMode(mode)
+        if window_icon is not None and not window_icon.isNull():
+            dialog.setWindowIcon(window_icon)
         if default_suffix:
             dialog.setDefaultSuffix(default_suffix)
         if filters:
@@ -318,8 +320,8 @@ class QFileDialog(QtFileDialog):
         return (files[0] if files else ""), selected_filter
 
     @classmethod
-    def getExistingDirectory(cls, parent=None, caption="", dir="", *, filter=""):
-        folders, _ = cls._choose(parent, caption, dir, filter, cls.FileMode.Directory)
+    def getExistingDirectory(cls, parent=None, caption="", dir="", *, filter="", window_icon=None):
+        folders, _ = cls._choose(parent, caption, dir, filter, cls.FileMode.Directory, window_icon=window_icon)
         return folders[0] if folders else ""
 
 
