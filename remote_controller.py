@@ -768,7 +768,7 @@ class RemoteController(QObject):
             active = [label for key,label in (("mesh","Mesh"),("kratos","Kratos mechanics"),("damask","DAMASK FFT"),
                                              ("peridynamics","Peridynamics"),("flow","OpenFOAM CFD"),
                                              ("thermal","OpenFOAM CHT"),("mpm","Kratos MPM"),
-                                             ("learning","Machine learning")) if self.capabilities.get(key)]
+                                             ("learning","Machine learning"), ("tpt_fem", "tpt-fem")) if self.capabilities.get(key)]
             reasons = self.capabilities.get("reasons",{})
             self.status.setText("Available: "+(", ".join(active) if active else "none")+".\n"+
                                 "\n".join(f"{key}: {value}" for key,value in reasons.items() if not self.capabilities.get(key)))

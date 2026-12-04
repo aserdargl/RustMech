@@ -252,14 +252,17 @@ test ! -e cancel.request
 if ! bash engine/tools/truba/prepare-damask.sh "$runtime_python"; then
     printf '%s\\n' 'DAMASK setup did not complete. See the runtime capability report and Slurm logs.' >&2
 fi
-''' if prepare_damask else '')+'''
+''' if prepare_damask else '')+('''
+rustmech_stage 'Starting tpt-fem worker'
+python3 engine/remote_worker.py request.json
+''' if request['operation'] == 'tpt_fem_solve' else '''
 if [ ! -x "$runtime_python" ]; then
     python3 engine/remote_worker.py request.json --missing-runtime
 else
     rustmech_stage 'Starting Python worker'
     "$runtime_python" engine/remote_worker.py request.json
 fi
-'''
+''')
 
 
 def _write_paths(paths,record):
@@ -471,7 +474,6 @@ def run_remote_job(request,context,auth=None,marker=None,*,directory=None,resume
             raise ValueError("Remote job record does not belong to this TRUBA connection.")
         directory = Path(record["local_directory"])
     else:
-        from model import ROOT
         geometry_path = request.get('settings', {}).get('imported_geometry_path')
         if 'experiment_rows' in request:
             paths = {row['settings'].get('imported_geometry_path') for row in request['experiment_rows']}
@@ -480,7 +482,12 @@ def run_remote_job(request,context,auth=None,marker=None,*,directory=None,resume
             }}
         elif geometry_path:
             request = {**request, 'imported_geometry_vtp': base64.b64encode(Path(geometry_path).read_bytes()).decode('ascii')}
-        directory = Path(directory) if directory else ROOT/"results"/("TRUBA_"+uuid.uuid4().hex)
+        if directory is None:
+            from model import ROOT
+
+            directory = ROOT/"results"/("TRUBA_"+uuid.uuid4().hex)
+        else:
+            directory = Path(directory)
         directory.mkdir(parents=True,exist_ok=False)
         source_hash,native_hash = make_source_bundle(directory/"engine.tar.gz")
         step_cores, step_memory = request_resources(context, request['operation'])

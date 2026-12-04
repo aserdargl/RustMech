@@ -379,6 +379,7 @@ class RustMechDialog(QDialog):
         layout.setSpacing(0)
 
         self.mpm_workspace_index = None
+        self.tpt_fem_workspace_index = None
         self.workspace_tabs = QTabWidget()
         self.workspace_tabs.setObjectName("workspaceTabs")
         # Hidden DoE pages must not impose their preferred height on the model view.
@@ -1042,7 +1043,7 @@ class RustMechDialog(QDialog):
         self.workspace_navigation.setObjectName("workspaceNavigation")
         self.workspace_navigation.setExpanding(False)
         self.workspace_navigation.setDrawBase(False)
-        workspace_names = ("Mechanic", "Experimental Design", "Flow CFD", "Thermal CHT", "MPM")
+        workspace_names = ("Mechanic", "Experimental Design", "Flow CFD", "Thermal CHT", "MPM", "tpt-fem")
         for name in workspace_names:
             self.workspace_navigation.addTab(name)
         self.workspace_navigation.currentChanged.connect(self.workspace_tabs.setCurrentIndex)
@@ -1472,6 +1473,9 @@ class RustMechDialog(QDialog):
         from mpm_workspace import MPMWorkspace
         self.mpm_workspace = MPMWorkspace(self.applied_structure_settings, self, self.solver_profile_store.settings)
         self.mpm_workspace_index = self.workspace_tabs.addTab(self.mpm_workspace, "MPM")
+        from tpt_fem_workspace import TptFemWorkspace
+        self.tpt_fem_workspace = TptFemWorkspace(self)
+        self.tpt_fem_workspace_index = self.workspace_tabs.addTab(self.tpt_fem_workspace, "tpt-fem")
         def sync_workspace_context(index):
             if index == 1:
                 self.workspace_tabs.setCurrentIndex(0)
@@ -1481,13 +1485,16 @@ class RustMechDialog(QDialog):
             self.workspace_actions.actions()[index].setChecked(True)
             flow_active = index in (2,3)
             mpm_active = index == self.mpm_workspace_index
-            independent = flow_active or mpm_active
+            tpt_fem_active = index == self.tpt_fem_workspace_index
+            independent = flow_active or mpm_active or tpt_fem_active
             for button in self._analysis_action_buttons:
                 button.setVisible(not independent)
             self._show_analysis_blocker()
             fft_selected = self.setup_tabs.currentIndex() == self._fft_method_index
             peridynamic_selected = self.setup_tabs.currentIndex() == self._peridynamic_method_index
-            if mpm_active:
+            if tpt_fem_active:
+                title = "tpt-fem Linear Elasticity"
+            elif mpm_active:
                 title = "MPM TPMS Compression"
             elif flow_active:
                 title = "Transient Heat Transfer" if index == 3 else "Isothermal Flow"
@@ -1496,9 +1503,9 @@ class RustMechDialog(QDialog):
             else:
                 title = "FFT Homogenization" if fft_selected else "Nonlinear Compression"
             self.brand_title_label.setText(title)
-            unit_badge.setText("Units: mm  °C  s  Pa" if index==3 else "Units: mm  m/s  Pa" if flow_active else "Units: mm  N  MPa")
+            unit_badge.setText("Units: from TOML case" if tpt_fem_active else "Units: mm  °C  s  Pa" if index==3 else "Units: mm  m/s  Pa" if flow_active else "Units: mm  N  MPa")
             remote = getattr(self,"remote_controller",None)
-            self.brand_subtitle_lbl.setText("TRUBA · remote compute" if remote is not None and remote.requested
+            self.brand_subtitle_lbl.setText("TRUBA · remote compute" if remote is not None and remote.requested and not tpt_fem_active
                                             else self._local_workspace_solver_name())
             if remote is not None:
                 self._update_remote_banner()
@@ -1585,6 +1592,7 @@ class RustMechDialog(QDialog):
         self.flow_workspace.remote_controller = self.remote_controller
         self.thermal_workspace.remote_controller = self.remote_controller
         self.mpm_workspace.remote_controller = self.remote_controller
+        self.tpt_fem_workspace.remote_controller = self.remote_controller
         self.remote_controller.mode_changed.connect(self._remote_mode_changed)
         self.remote_controller.changed.connect(self._remote_state_changed)
         self.remote_controller.close_ready.connect(self.reject)
@@ -1779,7 +1787,7 @@ class RustMechDialog(QDialog):
         self.thermal_workspace.update_execution_availability()
         self.mpm_workspace.update_execution_availability()
         self.refresh_validity()
-        if controller.requested:
+        if controller.requested and self.workspace_tabs.currentIndex() != self.tpt_fem_workspace_index:
             self.brand_subtitle_lbl.setText("TRUBA · remote compute")
         else:
             self.brand_subtitle_lbl.setText(self._local_workspace_solver_name())
@@ -2363,6 +2371,8 @@ class RustMechDialog(QDialog):
                     self._showing_peridynamic_preview = False
 
     def _local_workspace_solver_name(self):
+        if self.workspace_tabs.currentIndex() == self.tpt_fem_workspace_index:
+            return "Rust · tpt-fem"
         if self.workspace_tabs.currentIndex() == self.mpm_workspace_index:
             return "Kratos · MPM"
         if self.workspace_tabs.currentIndex() in (2, 3):
@@ -4237,6 +4247,8 @@ class RustMechDialog(QDialog):
             payload, directory = result
             if payload.get("operation") == "mpm_solve" and self.mpm_workspace.job is None:
                 self._load_remote_mpm(Path(directory) / "output")
+            if payload.get("operation") == "tpt_fem_solve" and self.tpt_fem_workspace.job is None:
+                self.tpt_fem_workspace.load_result(Path(directory) / "output", payload)
             if payload.get("operation") in ("mechanical", "fft_solve", "peridynamic_solve"):
                 self._show_remote_analysis_result(payload, record, announce=idle)
         elif idle and self._latest_background_analysis == record.get("request_id"):
@@ -4402,7 +4414,7 @@ class RustMechDialog(QDialog):
             jobs.append(job)
             self.analysis_job = None
             self.analysis_poll.stop()
-        for workspace in (self.flow_workspace, self.thermal_workspace, self.mpm_workspace):
+        for workspace in (self.flow_workspace, self.thermal_workspace, self.mpm_workspace, self.tpt_fem_workspace):
             if getattr(workspace.job, 'is_remote', False) is True:
                 jobs.append(workspace.job)
                 workspace.job = None
@@ -4508,6 +4520,7 @@ class RustMechDialog(QDialog):
         if hasattr(self, "thermal_workspace"):
             self.thermal_workspace.dispose()
         self.mpm_workspace.dispose()
+        self.tpt_fem_workspace.cancel()
         self.executor.shutdown(wait=False, cancel_futures=True)
         self._fft_preview_executor.shutdown(wait=False, cancel_futures=True)
         if hasattr(self.plotter, "_camera_transition"):

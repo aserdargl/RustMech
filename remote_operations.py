@@ -13,10 +13,12 @@ OPERATIONS = {
     "thermal_export": "mesh", "thermal_solve": "thermal",
     "mpm_solve": "mpm",
     "learning_train": "learning",
+    "tpt_fem_solve": "tpt_fem",
 }
 
 ANALYSIS_OPERATIONS = frozenset({
     "learning_train",
+    "tpt_fem_solve",
     "mpm_solve",
     "mechanical", "fft_solve", "peridynamic_solve", "flow_solve", "thermal_solve", "doe_solve", "convergence_level",
 })
