@@ -14,11 +14,13 @@ OPERATIONS = {
     "mpm_solve": "mpm",
     "learning_train": "learning",
     "tpt_fem_solve": "tpt_fem",
+    "tpt_fem_test": "tpt_fem_test",
 }
 
 ANALYSIS_OPERATIONS = frozenset({
     "learning_train",
     "tpt_fem_solve",
+    "tpt_fem_test",
     "mpm_solve",
     "mechanical", "fft_solve", "peridynamic_solve", "flow_solve", "thermal_solve", "doe_solve", "convergence_level",
 })

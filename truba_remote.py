@@ -255,7 +255,7 @@ fi
 ''' if prepare_damask else '')+('''
 rustmech_stage 'Starting tpt-fem worker'
 python3 engine/remote_worker.py request.json
-''' if request['operation'] == 'tpt_fem_solve' else '''
+''' if request['operation'] in ('tpt_fem_solve', 'tpt_fem_test') else '''
 if [ ! -x "$runtime_python" ]; then
     python3 engine/remote_worker.py request.json --missing-runtime
 else
@@ -683,7 +683,7 @@ if [ -s job.id ]; then printf 'RUSTMECH_JOB_ID=%s\n' "$(cat job.id)"; fi
             else:
                 from truba_session import QUEUE_FUNCTION
                 queue_command = f"printf 'RUSTMECH_QUEUE='; rustmech_queue {record['job_id']} '%T|%r'"
-                if record.get('operation') == 'convergence_level' or record.get('experiment_count'):
+                if record.get('operation') in ('convergence_level', 'tpt_fem_test') or record.get('experiment_count'):
                     queue_command += ("\nprintf '\\nRUSTMECH_PROGRESS='; head -c 500 "
                                       + shlex.quote(remote + '/progress.txt') + ' 2>/dev/null || true')
                     for index, _ in enumerate(record.get('level_resources', ()), 1):
@@ -706,7 +706,7 @@ if [ -s job.id ]; then printf 'RUSTMECH_JOB_ID=%s\n' "$(cat job.id)"; fi
                 progress = re.search(r'^RUSTMECH_PROGRESS=(.*)$', reply, re.MULTILINE)
                 if step and step[1] == 'RUNNING' and progress and progress[1].strip():
                     value += ' · ' + progress[1].strip()
-            elif queue_state == 'RUNNING' and (record.get('operation') == 'convergence_level' or record.get('experiment_count')):
+            elif queue_state == 'RUNNING' and (record.get('operation') in ('convergence_level', 'tpt_fem_test') or record.get('experiment_count')):
                 progress = re.search(r'^RUSTMECH_PROGRESS=(.*)$', reply, re.MULTILINE)
                 if progress and progress[1].strip():
                     value = f"{value} · {progress[1].strip()}"

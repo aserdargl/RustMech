@@ -46,9 +46,15 @@ def truba_auth():
     return auth
 
 
-def install_local(binary):
-    check_binary(binary)
-    target = executable()
+def install_local(binary, *, tests=False):
+    if tests:
+        from tpt_fem_tests import check_test_binary, test_executable
+
+        check_test_binary(binary)
+        target = test_executable()
+    else:
+        check_binary(binary)
+        target = executable()
     target.parent.mkdir(parents=True, exist_ok=True)
     pending = target.with_name(f'.{uuid.uuid4().hex}.tmp')
     try:
@@ -59,7 +65,7 @@ def install_local(binary):
     return target
 
 
-def install_truba(binary):
+def install_truba(binary, *, tests=False):
     from truba_remote import RemoteContext, RemoteTransport
 
     with binary.open('rb') as stream:
@@ -70,15 +76,23 @@ def install_truba(binary):
         digest = hashlib.file_digest(stream, 'sha256').hexdigest()
     transport = RemoteTransport(RemoteContext(transport='ssh'), truba_auth())
     home = transport.command('printf %s "$HOME"').strip()
-    target = f'{home}/{INSTALL_DIR}/tpt-fem'
+    name = 'tpt-fem'
+    check = 'elasticity --help >/dev/null'
+    if tests:
+        from tpt_fem_tests import TEST_PROGRAM, TEST_VERSION
+
+        name = TEST_PROGRAM
+        expected = shlex.quote(f'{TEST_PROGRAM} {TEST_VERSION}')
+        check = f'--version | grep -Fx -- {expected} >/dev/null'
+    target = f'{home}/{INSTALL_DIR}/{name}'
     pending = f'{home}/{INSTALL_DIR}/.{uuid.uuid4().hex}'
     quoted_pending = shlex.quote(pending)
     transport.command(f'umask 077; mkdir -p -- {shlex.quote(f"{home}/{INSTALL_DIR}")}')
     try:
         transport.put(binary, pending)
-        transport.command(f"set -e\nprintf '%s  %s\\n' {digest} {quoted_pending} | sha256sum -c -\n"
+        transport.command(f"set -eo pipefail\nprintf '%s  %s\\n' {digest} {quoted_pending} | sha256sum -c -\n"
                           f'chmod 700 -- {quoted_pending}\n'
-                          f'{quoted_pending} elasticity --help >/dev/null\n'
+                          f'{quoted_pending} {check}\n'
                           f'mv -f -- {quoted_pending} {shlex.quote(target)}')
     finally:
         try:
@@ -94,6 +108,7 @@ def main():
     install = commands.add_parser('install', help='Install the compiled solver for one target')
     install.add_argument('target', choices=('local', 'truba'))
     install.add_argument('binary', type=Path)
+    install.add_argument('--tests', action='store_true', help='Install the material-test executable')
     run = commands.add_parser('run', help='Run an elasticity case with output in a new directory')
     run.add_argument('target', choices=('local', 'truba'))
     run.add_argument('config', type=Path)
@@ -108,7 +123,8 @@ def main():
 
     try:
         if args.command == 'install':
-            print(install_local(args.binary) if args.target == 'local' else install_truba(args.binary))
+            installer = install_local if args.target == 'local' else install_truba
+            print(installer(args.binary, tests=args.tests))
             return 0
         if args.command == 'retrieve':
             from truba_remote import retrieve_remote_operation

@@ -2,6 +2,28 @@
 from setup_help import GEOMETRY_HELP
 
 _TEXT = '''
+tpt-fem Linear Elasticity|tpt-fem Doğrusal Elastisite
+TOML case|TOML analizi
+Test type|Test türü
+Bonded compression|Bağlı uçlarla basma
+Compression between platens|Plakalar arası basma
+Model specimen|Model numunesi
+Travel|Yer değiştirme
+Increments|Adım sayısı
+Reference area|Referans alanı
+Linear elastic material|Doğrusal elastik malzeme
+Copy Model values|Model değerlerini kopyala
+Rigid, frictionless platens|Rijit, sürtünmesiz plakalar
+HEX8 or TET4|HEX8 veya TET4
+Bonded end faces|Bağlı uç yüzleri
+Z-axis loading|Z ekseninde yükleme
+Run test|Testi çalıştır
+Run TOML case…|TOML analizini çalıştır…
+Open result folder|Sonuç klasörünü aç
+Fixture displacement (mm)|Fikstür yer değiştirmesi (mm)
+Axial force (N)|Eksenel kuvvet (N)
+Engineering strain|Mühendislik gerinimi
+Engineering stress (MPa)|Mühendislik gerilmesi (MPa)
 MPM TPMS Compression|MPM ile TPMS Basma
 Uses the TPMS from Model. The lower platen is fixed and the upper platen moves along −Z.|Model sekmesindeki TPMS kullanılır. Alt plaka sabittir ve üst plaka −Z yönünde hareket eder.
 Loading and discretization|Yükleme ve ayrıklaştırma

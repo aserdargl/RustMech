@@ -25,6 +25,16 @@ class RemoteOperationTests(unittest.TestCase):
             self.assertIs(run_operation(request, output), solve.return_value)
             solve.assert_called_once_with(request, output)
 
+    def test_tpt_fem_material_test_runs_the_prepared_mesh_without_remeshing(self):
+        request = dict(operation='tpt_fem_test', test_case={'native_case': 'prepared'})
+        output = Path('output')
+        self.assertEqual(required_capability(request), 'tpt_fem_test')
+        script = slurm_script(RemoteContext(), 'user', {**request, 'source_sha256': '0' * 64})
+        self.assertIn('python3 engine/remote_worker.py request.json', script)
+        with patch('tpt_fem_tests.solve_case') as solve, patch('remote_worker._stage') as stage:
+            self.assertIs(run_operation(request, output), solve.return_value)
+            solve.assert_called_once_with(request['test_case'], output, on_progress=stage)
+
     @patch.object(Settings, 'surface_resolution', new_callable=PropertyMock, return_value=.2)
     def test_remote_operations_generate_whole_surfaces_and_restore_local_policy(self, _resolution):
         import mesh_engine
@@ -37,7 +47,7 @@ class RemoteOperationTests(unittest.TestCase):
         with patch('chunked_surface.should_chunk', return_value=True), patch(
                 'chunked_surface.build_chunked_surface', side_effect=AssertionError('Unexpected chunking')), patch(
                 'remote_worker._run_operation', side_effect=generate):
-            for operation in OPERATIONS.keys() - {'probe', 'prepare', 'learning_train', 'tpt_fem_solve'}:
+            for operation in OPERATIONS.keys() - {'probe', 'prepare', 'learning_train', 'tpt_fem_solve', 'tpt_fem_test'}:
                 with self.subTest(operation=operation):
                     result = run_operation(dict(operation=operation, settings=asdict(settings)), Path('.'))
                     self.assertEqual(result.field_data['_surface_mode'][0], 'single')

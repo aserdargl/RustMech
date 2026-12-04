@@ -1474,7 +1474,7 @@ class RustMechDialog(QDialog):
         self.mpm_workspace = MPMWorkspace(self.applied_structure_settings, self, self.solver_profile_store.settings)
         self.mpm_workspace_index = self.workspace_tabs.addTab(self.mpm_workspace, "MPM")
         from tpt_fem_workspace import TptFemWorkspace
-        self.tpt_fem_workspace = TptFemWorkspace(self)
+        self.tpt_fem_workspace = TptFemWorkspace(self, settings_provider=self.preview_settings)
         self.tpt_fem_workspace_index = self.workspace_tabs.addTab(self.tpt_fem_workspace, "tpt-fem")
         def sync_workspace_context(index):
             if index == 1:
@@ -1503,7 +1503,8 @@ class RustMechDialog(QDialog):
             else:
                 title = "FFT Homogenization" if fft_selected else "Nonlinear Compression"
             self.brand_title_label.setText(title)
-            unit_badge.setText("Units: from TOML case" if tpt_fem_active else "Units: mm  °C  s  Pa" if index==3 else "Units: mm  m/s  Pa" if flow_active else "Units: mm  N  MPa")
+            unit_badge.setText("Units: from TOML case" if tpt_fem_active and self.tpt_fem_workspace.mode.currentData() is None
+                               else "Units: mm  °C  s  Pa" if index == 3 else "Units: mm  m/s  Pa" if flow_active else "Units: mm  N  MPa")
             remote = getattr(self,"remote_controller",None)
             self.brand_subtitle_lbl.setText("TRUBA · remote compute" if remote is not None and remote.requested and not tpt_fem_active
                                             else self._local_workspace_solver_name())
@@ -1518,6 +1519,9 @@ class RustMechDialog(QDialog):
             camera_controls.setVisible(not independent)
         self._sync_workspace_context = sync_workspace_context
         self.workspace_tabs.currentChanged.connect(sync_workspace_context)
+        self.tpt_fem_workspace.mode.currentIndexChanged.connect(
+            lambda _: sync_workspace_context(self.tpt_fem_workspace_index)
+            if self.workspace_tabs.currentIndex() == self.tpt_fem_workspace_index else None)
         self.workspace_tabs.tabBar().hide()
         layout.addWidget(self.workspace_tabs, 1)
         layout.addWidget(self.status_banner)
@@ -1668,6 +1672,7 @@ class RustMechDialog(QDialog):
         if figure is not None:
             self.language_manager.localize_figure(figure)
         self.language_manager.localize_figure(self.mpm_workspace.figure)
+        self.language_manager.localize_figure(self.tpt_fem_workspace.figure)
 
     def _test_profile_changed(self, *_):
         from standard_tests import apply_profile
@@ -4247,7 +4252,7 @@ class RustMechDialog(QDialog):
             payload, directory = result
             if payload.get("operation") == "mpm_solve" and self.mpm_workspace.job is None:
                 self._load_remote_mpm(Path(directory) / "output")
-            if payload.get("operation") == "tpt_fem_solve" and self.tpt_fem_workspace.job is None:
+            if payload.get("operation") in ("tpt_fem_solve", "tpt_fem_test") and self.tpt_fem_workspace.job is None:
                 self.tpt_fem_workspace.load_result(Path(directory) / "output", payload)
             if payload.get("operation") in ("mechanical", "fft_solve", "peridynamic_solve"):
                 self._show_remote_analysis_result(payload, record, announce=idle)

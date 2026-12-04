@@ -71,6 +71,19 @@ def probe(request,missing=False):
             capabilities['packages']['tpt_fem'] = VERSION
         if operation == 'tpt_fem_solve':
             return capabilities
+    if full or operation == 'tpt_fem_test':
+        from tpt_fem_tests import TEST_VERSION, check_test_binary
+
+        capabilities['tpt_fem_test'] = False
+        try:
+            check_test_binary()
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            capabilities['reasons']['tpt_fem_test'] = str(error)
+        else:
+            capabilities['tpt_fem_test'] = True
+            capabilities['packages']['tpt_fem_test'] = TEST_VERSION
+        if operation == 'tpt_fem_test':
+            return capabilities
     if missing:
         capabilities["reasons"]["mesh"] = "Remote runtime is not installed. Use Prepare remote runtime."
         return capabilities
@@ -236,6 +249,10 @@ def run_operation(request,output):
 
         _stage('Running tpt-fem linear elasticity')
         return solve(request, output)
+    if request['operation'] == 'tpt_fem_test':
+        from tpt_fem_tests import solve_case
+
+        return solve_case(request['test_case'], output, on_progress=_stage)
     if request["operation"] == "learning_train":
         from learning_training import DEPENDENCIES, missing_dependencies, train
 
