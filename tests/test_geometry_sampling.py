@@ -166,6 +166,15 @@ class GeometryUITests(unittest.TestCase):
         ):
             dialog = RustMechDialog(Settings())
             try:
+                auto_button = dialog.stl_auto_button
+                apply_button = dialog.structure_apply_button
+                action_row = auto_button.parentWidget()
+                self.assertIs(apply_button.parentWidget(), action_row)
+                action_row.adjustSize()
+                action_row.layout().activate()
+                self.assertEqual(auto_button.geometry().top(), apply_button.geometry().top())
+                self.assertEqual(auto_button.size(), apply_button.size())
+                self.assertLess(auto_button.geometry().right(), apply_button.geometry().left())
                 self.assertNotIn("surface_resolution", dialog.controls)
                 self.assertFalse(any("surface spacing" in label.text().lower() for label in dialog.findChildren(QLabel)))
                 spacing = dialog.collect().surface_resolution

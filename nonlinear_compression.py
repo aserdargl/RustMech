@@ -523,8 +523,6 @@ class RustMechDialog(QDialog):
         self.stl_auto_button = QPushButton("Auto")
         self.stl_auto_button.setAutoDefault(False)
         self.stl_auto_button.setDefault(False)
-        self.stl_auto_button.setFixedSize(
-            self.stl_auto_button.fontMetrics().horizontalAdvance("Otomatik") + 16, CONTROL_HEIGHT)
         geometry_form.addRow(field_label(
             "STL resolution (mm)", self.stl_resolution_input,
             tooltip="Surface sampling spacing in mm, independent of FE element size. "
@@ -604,8 +602,10 @@ class RustMechDialog(QDialog):
         structure_action_row.setSpacing(4)
         structure_action_row.addWidget(self.stl_resolution_input)
         structure_action_row.addWidget(self.stl_auto_button)
+        structure_action_row.addWidget(self.structure_apply_button)
         structure_action_row.addStretch()
         geometry_form.addRow(structure_actions)
+        self._configure_structure_apply_button(self.structure_apply_button)
         self.structure_apply_button.ensurePolished()
         structure_action_width = max(80, max(
             self.structure_apply_button.fontMetrics().horizontalAdvance(text)
@@ -621,7 +621,6 @@ class RustMechDialog(QDialog):
         self.import_geometry_label.setWordWrap(True)
         self.import_geometry_label.setObjectName('mutedHintLabel')
         geometry_form.addRow(self.import_geometry_label)
-        self._add_structure_apply_row(geometry_form, self.structure_apply_button)
         self._sync_import_controls()
         self.mesh_type_combo = NoWheelComboBox()
         for mesh_type in (*MESH_TYPES, *DERIVED_SOLID_MESH_TYPES):
@@ -2124,21 +2123,21 @@ class RustMechDialog(QDialog):
         self.fft_structure_combo.currentIndexChanged.connect(self.refresh_validity)
         self.fft_morphology_combo.currentIndexChanged.connect(self.refresh_validity)
         self.fft_structure_apply_button = QPushButton("Apply")
-        self._add_structure_apply_row(form, self.fft_structure_apply_button)
+        self._configure_structure_apply_button(self.fft_structure_apply_button)
+        row = QHBoxLayout()
+        row.addStretch()
+        row.addWidget(self.fft_structure_apply_button)
+        form.addRow(row)
         self.fft_structure_apply_button.clicked.connect(self.apply_fft_geometry)
 
     @staticmethod
-    def _add_structure_apply_row(form, button):
+    def _configure_structure_apply_button(button):
         button.setObjectName("structureApplyBtn")
         button.setAutoDefault(False)
         button.setDefault(False)
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         width = max(button.fontMetrics().horizontalAdvance(label) for label in ("Apply", "Uygula")) + 24
         button.setFixedSize(max(width, button.minimumWidth()), CONTROL_HEIGHT)
-        row = QHBoxLayout()
-        row.addStretch()
-        row.addWidget(button)
-        form.addRow(row)
 
     def _fft_geometry_values(self):
         family = self.fft_family_combo.currentData()
