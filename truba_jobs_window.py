@@ -59,7 +59,8 @@ def _result_path(record):
 
 class TrubaJobsWindow(QMainWindow):
     def __init__(self, state_dir, language_manager, parent):
-        super().__init__(parent, Qt.WindowType.Window | Qt.WindowType.WindowMinMaxButtonsHint)
+        super().__init__(parent, Qt.WindowType.Window | Qt.WindowType.WindowSystemMenuHint
+                         | Qt.WindowType.WindowMinMaxButtonsHint | Qt.WindowType.WindowCloseButtonHint)
         self.setObjectName('trubaJobsWindow')
         self.setWindowTitle('TRUBA jobs')
         self.resize(760, 430)
@@ -93,8 +94,9 @@ class TrubaJobsWindow(QMainWindow):
         self.table.verticalHeader().hide()
         self.table.verticalHeader().setDefaultSectionSize(CONTROL_HEIGHT)
         header = self.table.horizontalHeader()
-        header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        for column, width in enumerate((105, 245, 120, 95, 155)):
+            header.resizeSection(column, width)
         self.table.sortItems(DATE_COLUMN, Qt.SortOrder.DescendingOrder)
         self.table.setSortingEnabled(True)
         self.table.itemSelectionChanged.connect(self._update_result_button)
