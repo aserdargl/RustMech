@@ -777,7 +777,7 @@ class DoeTrubaJobsWindow(QMainWindow):
         job_id = record.get("job_id")
         if not job_id:
             return
-        from truba_job_list import background_status
+        from truba_job_list import background_status, job_walltime
 
         key = (directory, experiment)
         row = self.job_rows.get(key)
@@ -793,9 +793,7 @@ class DoeTrubaJobsWindow(QMainWindow):
             self.table.setItem(row, 3, folder)
             self.table.setItem(row, 4, QTableWidgetItem())
         self.table.item(row, 1).setText(str(job_id))
-        context = record.get("context")
-        walltime = context.get("walltime") if isinstance(context, dict) else None
-        self.table.item(row, 4).setText(walltime if isinstance(walltime, str) and walltime else "—")
+        self.table.item(row, 4).setText(job_walltime(record) or "—")
         state = record.get("state", "")
         local_directory = record.get("local_directory")
         results = str(Path(local_directory) / "output") if state == "downloaded" and local_directory else None

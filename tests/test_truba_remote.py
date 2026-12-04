@@ -193,6 +193,7 @@ class RemoteProtocolTests(unittest.TestCase):
         self.assertEqual(record["script_name"], name)
         self.assertEqual(record["solver_cores"], 16)
         self.assertEqual(record["job_id"], "321")
+        self.assertGreater(record["submitted_at"], 0)
 
     @unittest.skipUnless(os.name == "nt", "Windows denies replacement of an open job record")
     def test_convergence_continues_when_a_status_reader_temporarily_blocks_the_marker(self):

@@ -336,24 +336,60 @@ class RemoteModeUiTests(unittest.TestCase):
         self.assertEqual(sync.job_table.item(0, 3).text(), "downloaded")
         self.assertEqual(sync.job_table.currentRow(), 0)
 
-    def test_jobs_opens_the_same_doe_job_table_from_the_main_toolbar(self):
+    def test_jobs_toolbar_shows_history_with_status_filters_and_date_sort(self):
+        from datetime import datetime
+        from truba_jobs import HOST, write_record
+
         window = self.window
         self.assertLess(window.sync_button.geometry().right(), window.jobs_button.geometry().left())
         self.assertEqual(window.jobs_button.size(), window.sync_button.size())
-        self.assertIsNone(window.doe_page.truba_jobs_window)
+        registry = window.truba_session.state_dir / "jobs"
+        completed = dict(host=HOST, job_id="1234", state="downloaded", operation="flow_solve",
+                         context={"walltime": "01:30:00"}, submitted_at=1700000000)
+        write_record(registry / "finished.json", completed)
+        write_record(registry / "running.json", dict(completed, job_id="1235", state="RUNNING|None",
+                                                      operation="doe_solve", submitted_at=1700003600))
+        write_record(registry / "failed.json", dict(completed, job_id="1236", state="TIMEOUT",
+                                                     operation="mechanical", submitted_at=1699996400))
+        write_record(registry / "pending.json", dict(completed, job_id="1237", state="PENDING|Resources",
+                                                      operation="thermal_solve", submitted_at=1700007200))
+
         with patch("nonlinear_compression.open_truba_desktop") as open_desktop, \
                 patch("nonlinear_compression.connect_truba_desktop") as connect:
             window.jobs_button.click()
-            jobs = window.doe_page.truba_jobs_window
+            jobs = window.jobs_window
             self.assertTrue(jobs.isVisible())
             self.assertFalse(window.doe_window.isVisible())
-            jobs.update_job(self.result_folder, "1", dict(
-                job_id="1234", state="PENDING", context={"walltime": "01:30:00"}))
+            def ids():
+                return [jobs.table.item(row, 0).text() for row in range(jobs.table.rowCount())]
+            self.assertEqual(ids(), ["1237", "1235", "1234", "1236"])
+            self.assertEqual(jobs.table.item(2, 3).text(), "01:30:00")
+            self.assertEqual(jobs.table.item(2, 4).text(),
+                             datetime.fromtimestamp(1700000000).strftime("%Y-%m-%d %H:%M:%S"))
+            jobs.table.sortItems(4, Qt.SortOrder.AscendingOrder)
+            self.assertEqual(ids(), ["1236", "1234", "1235", "1237"])
+            for label, expected in (("In progress", ["1235"]), ("Queued", ["1237"]),
+                                    ("Failed", ["1236"]), ("Finished jobs", ["1236", "1234"])):
+                jobs.status_filter.setCurrentIndex(jobs.status_filter.findText(label))
+                self.assertEqual(ids(), expected)
+            jobs.status_filter.setCurrentIndex(0)
+            write_record(registry / "running.json", dict(completed, job_id="1235", state="downloaded",
+                                                          submitted_at=1700003600))
+            jobs.refresh()
+            self.assertEqual(ids(), ["1236", "1234", "1235", "1237"])
+            jobs.resize(800, 460)
+            jobs.move(120, 130)
+            self.app.processEvents()
+            geometry = jobs.geometry()
             jobs.close()
-            window.doe_page.open_truba_jobs()
-            self.assertIs(window.doe_page.truba_jobs_window, jobs)
+            restored = type(jobs)(window.truba_session.state_dir, window.language_manager, window)
+            restored.show()
+            self.assertEqual(restored.geometry(), geometry)
+            restored.close()
+            window.jobs_button.click()
+            self.assertIs(window.jobs_window, jobs)
             self.assertTrue(jobs.isVisible())
-            self.assertEqual(jobs.table.item(0, 4).text(), "01:30:00")
+            self.assertEqual(ids(), ["1236", "1234", "1235", "1237"])
             open_desktop.assert_not_called()
             connect.assert_not_called()
 

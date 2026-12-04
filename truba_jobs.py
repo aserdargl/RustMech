@@ -208,6 +208,8 @@ class WinSCPJobs:
                 value=line.split("=",1)[1]
                 if not value.isdigit():
                     raise RuntimeError("Invalid SLURM job ID")
+                if not resume and not record.get("job_id"):
+                    record["submitted_at"] = time.time()
                 record["job_id"]=value
             elif line.startswith("RUSTMECH_STATE="):
                 record["state"]=line.split("=",1)[1]
@@ -259,6 +261,8 @@ class SSHJobs:
                         value=line.strip().split("=",1)[1]
                         if not value.isdigit():
                             raise RuntimeError("Invalid SLURM job ID")
+                        if not resume and not record.get("job_id"):
+                            record["submitted_at"] = time.time()
                         record["job_id"]=value
                     elif line.startswith("RUSTMECH_STATE="):
                         record["state"]=line.strip().split("=",1)[1]
@@ -356,7 +360,7 @@ def run_remote(settings,local,auth=None,marker=None,resume=False):
         record={"schema_version":1,"host":HOST,"username":transport.username,
                 "transport":"winscp" if isinstance(transport,WinSCPJobs) else "ssh",
                 "remote_directory":f"/arf/scratch/{transport.username}/RustMech/{uuid.uuid4().hex}",
-                "local_directory":str(local.resolve()),"state":"preparing"}
+                "local_directory":str(local.resolve()),"state":"preparing","walltime":settings.truba_walltime}
         if isinstance(transport,WinSCPJobs):record["winscp_site"]=transport.site
         (local/"run.slurm").write_text(shell_job_settings(settings,settings.truba_account or transport.username),encoding="utf-8",newline="\n")
         (local/"monitor.sh").write_text(MONITOR,encoding="utf-8",newline="\n")

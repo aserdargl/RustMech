@@ -76,6 +76,8 @@ def is_slurm_script(name):
 
 
 def save_job(directory, record, **changes):
+    if changes.get("job_id") and changes["job_id"] != record.get("job_id"):
+        changes["submitted_at"] = datetime.now().timestamp()
     updated = {**record, **changes}
     write_record(directory / "job.json", updated)
     record.update(changes)
@@ -222,7 +224,7 @@ def submit_full_node(directory, record, files, settings, auth):
         catalog = fetch_catalog(RemoteContext(transport="ssh"), auth, live_node_capacity=True)
         ranks, memory, walltime = full_node_resources(settings["partition"], catalog)
         script = remote_script(files[1], ranks, memory=memory, walltime=walltime, **settings)
-        changes = dict(ranks=ranks, memory_mib=memory, partition=settings["partition"])
+        changes = dict(ranks=ranks, memory_mib=memory, partition=settings["partition"], walltime=walltime)
         if settings.get("resume_input"):
             changes["resume_input"] = settings["resume_input"]
         save_job(directory, record, **changes)
@@ -478,6 +480,10 @@ done
         auto_resumed = tagged(reply, "AUTO_RESUMED") == "1"
         if job_id != record.get("job_id"):
             changes.update(elapsed_seconds=None, script_step="", slurm={})
+            if record.get("job_id"):
+                previous = dict(job_id=record["job_id"], submitted_at=record.get("submitted_at"),
+                                state="TIMEOUT" if auto_resumed else "Superseded", detail="")
+                changes["previous_jobs"] = [*record.get("previous_jobs", ()), previous]
     queue = tagged(reply, "QUEUE")
     accounting = tagged(reply, "ACCT")
     accounting_state, code, elapsed, start, cpus, nodes, partition, *_ = accounting.split("|") + [""] * 6

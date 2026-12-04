@@ -645,6 +645,8 @@ if [ -s job.id ]; then printf 'RUSTMECH_JOB_ID=%s\n' "$(cat job.id)"; fi
             if not match: raise RuntimeError("Submission was not confirmed. Resume this job record; do not submit a duplicate.")
             if record.get("job_id") and record["job_id"]!=match.group(1): raise RuntimeError("The resumed SLURM job ID changed; refusing to attach another job.")
             record["job_id"] = match.group(1)
+            if not poll_once:
+                record["submitted_at"] = time.time()
             update("submitted")
         if not re.fullmatch(r"[0-9]+", str(record.get("job_id", ""))):
             raise ValueError("Invalid SLURM job ID.")

@@ -135,6 +135,10 @@ class ResourceSessionTests(unittest.TestCase):
         self.assertEqual(json.loads((directory / 'remote_job.json').read_text())['state'], 'cancelled')
         self.assertEqual(json.loads((registry / 'downloaded.json').read_text())['state'], 'downloaded')
         self.assertEqual(json.loads((registry / 'other.json').read_text())['state'], 'session · running')
+        history = registry.parent / 'resource_history'
+        archive, = history.glob('*.json')
+        saved = json.loads(archive.read_text())
+        self.assertEqual((saved['job_id'], saved['state']), (self.session['job_id'], 'released'))
 
     @unittest.skipUnless(BASH and Path(BASH).is_file(), 'Bash is required')
     def test_release_shell_waits_for_terminal_state_and_preserves_record_on_failure(self):

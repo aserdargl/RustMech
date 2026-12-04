@@ -1,5 +1,8 @@
 """Saved TRUBA requests and automatic tracking of background analyses."""
+from datetime import datetime
 import json
+from pathlib import Path
+import re
 
 from PySide6.QtCore import QThread, Signal
 
@@ -26,33 +29,129 @@ MONITORED_ANALYSES = {'mechanical', 'fft_solve', 'peridynamic_solve', 'flow_solv
                       'convergence_level', 'doe_solve', 'learning_train', 'tpt_fem_solve', 'tpt_fem_test'}
 
 
+def job_state(record):
+    state = str(record.get('state', '')).upper().partition('|')[0].split()
+    return state[0].rstrip('+') if state else ''
+
+
 def terminal_record(record):
-    state = str(record.get('state', '')).upper().split('|')[0].split()
-    return bool(state and state[0].rstrip('+') in TERMINAL)
+    state = job_state(record)
+    return state in TERMINAL
 
 
 def tracked_analysis(record):
     return bool(record.get('background') or record.get('detached'))
 
 
-def unfinished_records(directory, *, include_background_history=False, include_analysis_history=False):
-    paths = sorted((directory / 'jobs').glob('*.json'))
-    paths.append(directory / 'resource_session.json')
-    result = []
+def _read_records(paths):
     for path in paths:
         try:
             record = json.loads(path.read_text(encoding='utf-8'))
-            if not isinstance(record, dict) or record.get('host') != HOST:
-                continue
-            if (not terminal_record(record) or (include_background_history and tracked_analysis(record))
-                    or (include_analysis_history and record.get('operation') in MONITORED_ANALYSES)):
-                result.append((path, record))
-        except (OSError, ValueError, IndexError):
+        except (OSError, ValueError):
             continue
+        if isinstance(record, dict):
+            yield path, record
+
+
+def unfinished_records(directory, *, include_background_history=False, include_analysis_history=False):
+    paths = sorted((directory / 'jobs').glob('*.json'))
+    paths.append(directory / 'resource_session.json')
+    return [(path, record) for path, record in _read_records(paths) if record.get('host') == HOST
+            and (not terminal_record(record) or (include_background_history and tracked_analysis(record))
+                 or (include_analysis_history and record.get('operation') in MONITORED_ANALYSES))]
+
+
+def job_history(directory):
+    """Read confirmed jobs, including terminal records and separate ESEN submissions."""
+    result = []
+    sessions = {}
+
+    def add_session(path, record):
+        if isinstance(record, dict) and record.get('host') == HOST and record.get('job_id'):
+            key = record.get('remote_directory') or (record.get('username'), record['job_id'])
+            sessions[key] = path, record
+
+    for path, record in _read_records(sorted((directory / 'jobs').glob('*.json'))):
+        if record.get('host') == HOST and record.get('job_id'):
+            result.append((path, record))
+            session = record.get('session')
+            # Old analysis records may be the last surviving copy of their allocation.
+            if isinstance(session, dict):
+                add_session(path, session)
+    for path, record in _read_records(sorted((directory / 'resource_history').glob('*.json'))):
+        add_session(path, record)
+    for path, record in _read_records((directory / 'resource_session.json', directory / 'resource_successor.json')):
+        for previous in record.get('previous_sessions') or ():
+            add_session(path, previous)
+        add_session(path, record)
+    result.extend(sessions.values())
+    for path, record in _read_records(sorted((directory.parent / 'ESEN' / 'jobs').glob('*/job.json'))):
+        if record.get('target') != 'remote' or not record.get('job_id'):
+            continue
+        record = {**record, 'kind': 'esen', 'local_directory': str(path.parent)}
+        result.append((path, record))
+        for previous in record.get('previous_jobs') or ():
+            if isinstance(previous, dict) and previous.get('job_id'):
+                result.append((path, {**record, **previous}))
     return result
 
 
+def _job_input(record, name):
+    directory = record.get('local_directory')
+    return Path(directory) / name if isinstance(directory, str) and directory else None
+
+
+def _job_script(record):
+    name = record.get('script_name') or 'run.slurm'
+    return _job_input(record, Path(name).name) if isinstance(name, str) else None
+
+
+def job_walltime(record):
+    context = record.get('context')
+    value = context.get('walltime') if isinstance(context, dict) else record.get('walltime')
+    if isinstance(value, str) and value:
+        return value
+    script = _job_script(record)
+    if script is not None:
+        try:
+            with script.open(encoding='utf-8-sig') as lines:
+                for line in lines:
+                    match = re.match(r'^\s*#SBATCH\s+(?:--time(?:=|\s+)|-t\s+)([0-9:-]+)(?=\s|$)', line)
+                    if match:
+                        return match[1]
+        except (OSError, UnicodeError):
+            pass
+    request = _job_input(record, 'request.json')
+    if request is not None:
+        for _, payload in _read_records((request,)):
+            context = payload.get('remote_context')
+            if isinstance(context, dict) and isinstance(context.get('walltime'), str):
+                return context['walltime']
+    return ''
+
+
+def job_date(path, record):
+    """Return local display time, using staging files for older jobs where possible."""
+    value = record.get('submitted_at')
+    try:
+        if type(value) in (float, int):
+            return datetime.fromtimestamp(value), 'Submission date'
+        if record.get('created'):
+            return datetime.fromisoformat(record['created']).astimezone(), 'Job creation date'
+    except (TypeError, ValueError, OSError, OverflowError):
+        pass
+    for candidate in (_job_script(record), _job_input(record, 'request.json'), path):
+        if candidate is not None:
+            try:
+                return datetime.fromtimestamp(candidate.stat().st_mtime), 'Saved job date'
+            except (OSError, ValueError, OverflowError):
+                continue
+    return None, ''
+
+
 def job_description(record):
+    if record.get('kind') == 'esen':
+        return 'Molecular Dynamics' + (f" · {record['name']}" if record.get('name') else '')
     if record.get('kind') == 'rustmech_session':
         context = record.get('context', {})
         return f"Resource session · {context.get('cores', '?')} CPUs · {context.get('memory_mb', '?')} MiB"
@@ -68,7 +167,6 @@ def job_description(record):
         geometry = record['geometry_name']
         return f'{label} · {geometry}' if geometry else label
     # Older job records store identifying details only in the original request.
-    from pathlib import Path
     try:
         request = json.loads((Path(record['local_directory']) / 'request.json').read_text(encoding='utf-8'))
         settings = request.get('settings', {})

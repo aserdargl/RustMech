@@ -437,10 +437,12 @@ class RustMechDialog(QDialog):
         self.sync_button.setAutoDefault(False)
         self.sync_button.setToolTip("View RustMech analysis files and synchronized results")
         self.sync_button.clicked.connect(self.show_truba_sync)
+        self.jobs_window = None
         self.jobs_button = _WorkspaceCommandButton("JOBS")
         self.jobs_button.setObjectName("secondaryActionBtn")
         self.jobs_button.setAutoDefault(False)
         self.jobs_button.setToolTip("TRUBA jobs")
+        self.jobs_button.clicked.connect(self.show_truba_jobs)
         self.about_button = _WorkspaceCommandButton("About")
         self.about_button.setObjectName("aboutBtn")
         self.about_button.clicked.connect(self.show_about)
@@ -1441,7 +1443,6 @@ class RustMechDialog(QDialog):
         self.doe_window = DoEStudioWindow(self, preferences)
         self.doe_page = self.doe_window.doe
         self.lhs_page = self.doe_window.lhs
-        self.jobs_button.clicked.connect(self.doe_page.open_truba_jobs)
         self.design_pool = None
         self.analysis_queue_widget = None
         self.analysis_queue_window = None
@@ -1868,6 +1869,13 @@ class RustMechDialog(QDialog):
         if self.sync_window is None:
             self.sync_window = TrubaSyncWindow(self.truba_session, self.language_manager, self)
         show_restored_window(self.sync_window)
+
+    def show_truba_jobs(self):
+        from truba_jobs_window import TrubaJobsWindow
+
+        if self.jobs_window is None:
+            self.jobs_window = TrubaJobsWindow(self.truba_session.state_dir, self.language_manager, self)
+        show_restored_window(self.jobs_window)
 
     def show_result_history(self):
         from doe_studio import results_directory
@@ -4492,6 +4500,8 @@ class RustMechDialog(QDialog):
         if self.sync_window is not None:
             self.sync_window.shutdown()
             self.sync_window.close()
+        if self.jobs_window is not None:
+            self.jobs_window.close()
         self.remote_controller.resource_window.close()
         self.truba_session.shutdown()
         self.debounce.stop()

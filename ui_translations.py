@@ -1352,6 +1352,14 @@ Estimated start|Tahmini başlangıç
 Pending reason|Bekleme nedeni
 Cancel job|İşi iptal et
 All jobs|Tüm işler
+In progress|Devam eden
+Finished jobs|Biten işler
+No matching TRUBA jobs.|Filtreye uyan TRUBA işi yok.
+Submission date|Gönderim tarihi
+Job creation date|İşin oluşturulma tarihi
+Saved job date|İş dosyasının tarihi
+Time limit reached|Süre sınırına ulaşıldı
+Continued in another job|Başka bir işle devam etti
 Work name for new jobs|Yeni işler için çalışma adı
 Use the same work name to group multiple submissions.|Birden çok gönderimi gruplamak için aynı çalışma adını kullanın.
 Work name|Çalışma adı

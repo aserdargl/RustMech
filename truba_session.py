@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import shlex
 import tempfile
+from time import time
 import uuid
 
 from truba_credentials import state_directory
@@ -35,6 +36,13 @@ def saved_session():
     return json.loads(path.read_text(encoding='utf-8')) if path.exists() else None
 
 
+def _archive_session(record):
+    remote = str(record.get('remote_directory', '')).rsplit('/', 1)[-1]
+    if record.get('host') == HOST and record.get('job_id') and re.fullmatch(r'[a-f0-9]{32}', remote):
+        snapshot = {key: value for key, value in record.items() if key != 'previous_sessions'}
+        write_record(session_path().parent / 'resource_history' / f'{remote}.json', snapshot)
+
+
 def validate_session(record, transport):
     if (record.get('kind') != 'rustmech_session' or record.get('host') != HOST or
             record.get('username') != transport.username or
@@ -58,6 +66,9 @@ def create_session(context, auth=None, *, successor_of=None):
         destination = successor_path()
         if destination.exists():
             raise RuntimeError('A replacement resource request is already saved.')
+    elif previous:
+        for record in (*previous.get('previous_sessions', ()), previous):
+            _archive_session(record)
     transport = RemoteTransport(context, auth)
     remote = f'/arf/scratch/{transport.username}/RustMech/{uuid.uuid4().hex}'
     validated_remote_path(remote, transport.username)
@@ -131,6 +142,8 @@ if [ -s ready ]; then printf 'SESSION_READY=%s\\n' "$(cat ready)"; fi
     if not match: raise RuntimeError('Resource submission is unconfirmed; refresh the saved session.')
     if record.get('job_id') and record['job_id'] != match[1]:
         raise RuntimeError('Resource job ID changed; refusing to attach.')
+    if submit and not record.get('job_id'):
+        record = dict(record, submitted_at=time())
     record = dict(record, job_id=match[1])
     queue = re.search(r'^SESSION_QUEUE=(.*)$', reply, re.M)
     if queue is None: raise RuntimeError('Resource state could not be read.')
@@ -165,6 +178,7 @@ if [ -s ready ]; then printf 'SESSION_READY=%s\\n' "$(cat ready)"; fi
 def save_released_session(record, *, persist=True):
     """Keep requests belonging to the confirmed stopped allocation out of active jobs."""
     record = dict(record, state='released', ready=False)
+    _archive_session(record)
     if persist:
         write_record(session_path(), record)
     terminal = {'downloaded', 'cancelled', 'completed', 'failed', 'timeout',

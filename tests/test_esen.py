@@ -98,6 +98,9 @@ class EsenTests(unittest.TestCase):
         record = jobs.read_job(directory)
         self.assertEqual((record["job_id"], record["state"]), ("456", "Submitted"))
         self.assertEqual((record["elapsed_seconds"], record["script_step"], record["slurm"]), (None, "", {}))
+        previous, = record["previous_jobs"]
+        self.assertEqual((previous["job_id"], previous["state"]), ("123", "TIMEOUT"))
+        self.assertGreaterEqual(record["submitted_at"], previous["submitted_at"])
         self.assertEqual(workspace._active_truba_jobs[directory], self.auth.username)
         self.assertIn("Continuation submitted.", record["detail"])
 
