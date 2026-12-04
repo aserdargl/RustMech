@@ -4,7 +4,7 @@ from __future__ import annotations
 import csv
 import json
 from copy import deepcopy
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 from studio_style import CompactComboBox
@@ -61,7 +61,8 @@ class MaterialEditor(SidebarGroupBox):
 
     changed = Signal()
 
-    def __init__(self, settings: Settings, parent=None, *, library_settings=None, elastic_only=False):
+    def __init__(self, settings: Settings, parent=None, *, library_settings=None, elastic_only=False,
+                 allow_elastic_save=False):
         super().__init__(parent)
         self.elastic_only = elastic_only
         self.setObjectName("materialGroup")
@@ -120,6 +121,8 @@ class MaterialEditor(SidebarGroupBox):
         self.help_button.setToolTip("Tangent modulus guide and approximate datasheet calculator")
         self.help_button.clicked.connect(self.show_tangent_help)
         elastic_actions = (self.library_button, self.load_button, self.edit_button)
+        if allow_elastic_save:
+            elastic_actions += (self.save_button,)
         for button in (self.library_button, self.load_button, self.save_button, self.edit_button, self.delete_button, self.help_button):
             button.setAutoDefault(False)
             button.setDefault(False)
@@ -620,7 +623,13 @@ class MaterialEditor(SidebarGroupBox):
         )
         if filename:
             try:
-                save_material(self.material_settings(), Path(filename))
+                material = self.material_settings()
+                if self.elastic_only:
+                    card = material.material_card
+                    if card is not None:
+                        card = {**card, "constitutive_law": "linear_elastic", "hardening_curve": []}
+                    material = replace(material, material_model="linear_elastic", hardening_curve=(), material_card=card)
+                save_material(material, Path(filename))
                 self.set_active_path(Path(filename))
                 self.edit_button.setChecked(False)
             except (OSError, ValueError) as exc:

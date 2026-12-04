@@ -1474,7 +1474,8 @@ class RustMechDialog(QDialog):
         self.mpm_workspace = MPMWorkspace(self.applied_structure_settings, self, self.solver_profile_store.settings)
         self.mpm_workspace_index = self.workspace_tabs.addTab(self.mpm_workspace, "MPM")
         from tpt_fem_workspace import TptFemWorkspace
-        self.tpt_fem_workspace = TptFemWorkspace(self, settings_provider=self.preview_settings)
+        self.tpt_fem_workspace = TptFemWorkspace(self, settings_provider=self.preview_settings,
+                                                preferences=self.solver_profile_store.settings)
         self.tpt_fem_workspace_index = self.workspace_tabs.addTab(self.tpt_fem_workspace, "tpt-fem")
         def sync_workspace_context(index):
             if index == 1:
@@ -1486,6 +1487,8 @@ class RustMechDialog(QDialog):
             flow_active = index in (2,3)
             mpm_active = index == self.mpm_workspace_index
             tpt_fem_active = index == self.tpt_fem_workspace_index
+            if tpt_fem_active:
+                self.tpt_fem_workspace.activate()
             independent = flow_active or mpm_active or tpt_fem_active
             for button in self._analysis_action_buttons:
                 button.setVisible(not independent)
@@ -1669,6 +1672,7 @@ class RustMechDialog(QDialog):
         figure = getattr(self.thermal_workspace, 'figure', None)
         self.flow_workspace.size_action_buttons()
         self.thermal_workspace.size_action_buttons()
+        self.tpt_fem_workspace.size_action_buttons()
         if figure is not None:
             self.language_manager.localize_figure(figure)
         self.language_manager.localize_figure(self.mpm_workspace.figure)

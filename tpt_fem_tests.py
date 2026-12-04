@@ -127,7 +127,8 @@ def prepare_mesh(settings, options, grid):
     statement = {**parameters, 'reference_area_basis': area_basis,
                  'strain_basis': 'signed fixture displacement / initial fixture separation',
                  'fixture': 'rigid unilateral contact with Coulomb friction' if options.mode == 'platens' else 'bonded end faces',
-                 'material': 'small-strain isotropic linear elasticity', 'force_sign': 'positive for tension'}
+                 'material': 'small-strain isotropic linear elasticity', 'material_name': settings.material_name,
+                 'force_sign': 'positive for tension'}
     if options.mode == 'platens':
         lower, upper = parameters['platen_friction']
         statement['platen_friction'] = dict(lower=lower, upper=upper)

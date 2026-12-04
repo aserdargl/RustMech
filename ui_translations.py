@@ -3,6 +3,12 @@ from setup_help import GEOMETRY_HELP
 
 _TEXT = '''
 tpt-fem Linear Elasticity|tpt-fem Doğrusal Elastisite
+tpt-fem settings|tpt-fem ayarları
+Linear elasticity|Doğrusal elastisite
+Analysis results|Analiz sonuçları
+Run a test to view the force–displacement and stress–strain curves.|Kuvvet–yer değiştirme ve gerilme–gerinim eğrilerini görmek için bir test çalıştırın.
+Run a TOML case to export the VTK result.|VTK çıktısı almak için bir TOML analizi çalıştırın.
+Open the result folder to view the VTK output.|VTK çıktısını görmek için sonuç klasörünü açın.
 TOML case|TOML analizi
 Test type|Test türü
 Bonded compression|Bağlı uçlarla basma
