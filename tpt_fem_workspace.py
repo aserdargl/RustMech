@@ -37,7 +37,6 @@ class TptFemWorkspace(QWidget):
         self.target.addItem('TRUBA', True)
         form.addRow('Execution target', self.target)
         self.mode = CompactComboBox()
-        self.mode.setFixedWidth(200)
         self.mode.addItem('TOML case', None)
         if settings_provider is not None:
             for mode, label in MODES.items():

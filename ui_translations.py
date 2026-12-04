@@ -6,7 +6,7 @@ tpt-fem Linear Elasticity|tpt-fem Doğrusal Elastisite
 TOML case|TOML analizi
 Test type|Test türü
 Bonded compression|Bağlı uçlarla basma
-Compression between platens|Plakalar arası basma
+Platen compression|Plakalar arası basma
 Model specimen|Model numunesi
 Travel|Yer değiştirme
 Increments|Adım sayısı

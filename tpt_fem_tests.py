@@ -19,7 +19,7 @@ TEST_VERSION = '0.1.0'
 FORCE_CURVE = 'force_displacement.csv'
 STRESS_CURVE = 'stress_strain.csv'
 PLATEN_FILES = ('bottom_platen.stl', 'top_platen_deformed.stl')
-MODES = {'compression': 'Bonded compression', 'tension': 'Tension', 'platens': 'Compression between platens'}
+MODES = {'compression': 'Bonded compression', 'tension': 'Tension', 'platens': 'Platen compression'}
 
 
 @dataclass(frozen=True)
