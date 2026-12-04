@@ -1812,12 +1812,8 @@ class NewDoePage(QWidget):
         self.open.setEnabled(True)
         self.lock(True)
         if remote:
-            if self.truba_jobs_window is None:
-                self.truba_jobs_window = DoeTrubaJobsWindow(self.window())
-                if self.sampling:
-                    self.truba_jobs_window.setObjectName("learningTrubaJobsWindow")
             self.truba_jobs_button.show()
-            self.truba_jobs_window.begin(directory)
+            self._ensure_truba_jobs_window().begin(directory)
         if run.grouped_remote:
             try:
                 if parallel_experiments > 1 and len(self.rows) > 1:
@@ -1835,9 +1831,16 @@ class NewDoePage(QWidget):
     def directory(self):
         return self.latest_run.directory if self.latest_run else None
 
+    def _ensure_truba_jobs_window(self):
+        if self.truba_jobs_window is None:
+            owner = self.host if not self.sampling and isinstance(self.host, QWidget) else self.window()
+            self.truba_jobs_window = DoeTrubaJobsWindow(owner)
+            if self.sampling:
+                self.truba_jobs_window.setObjectName("learningTrubaJobsWindow")
+        return self.truba_jobs_window
+
     def open_truba_jobs(self):
-        if self.truba_jobs_window is not None:
-            show_restored_window(self.truba_jobs_window)
+        show_restored_window(self._ensure_truba_jobs_window())
 
     def lock(self, busy):
         for widget in (self.operation, self.analysis_settings, self.variations, self.apply_button, self.run_settings):

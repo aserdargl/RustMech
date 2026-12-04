@@ -336,6 +336,27 @@ class RemoteModeUiTests(unittest.TestCase):
         self.assertEqual(sync.job_table.item(0, 3).text(), "downloaded")
         self.assertEqual(sync.job_table.currentRow(), 0)
 
+    def test_jobs_opens_the_same_doe_job_table_from_the_main_toolbar(self):
+        window = self.window
+        self.assertLess(window.sync_button.geometry().right(), window.jobs_button.geometry().left())
+        self.assertEqual(window.jobs_button.size(), window.sync_button.size())
+        self.assertIsNone(window.doe_page.truba_jobs_window)
+        with patch("nonlinear_compression.open_truba_desktop") as open_desktop, \
+                patch("nonlinear_compression.connect_truba_desktop") as connect:
+            window.jobs_button.click()
+            jobs = window.doe_page.truba_jobs_window
+            self.assertTrue(jobs.isVisible())
+            self.assertFalse(window.doe_window.isVisible())
+            jobs.update_job(self.result_folder, "1", dict(
+                job_id="1234", state="PENDING", context={"walltime": "01:30:00"}))
+            jobs.close()
+            window.doe_page.open_truba_jobs()
+            self.assertIs(window.doe_page.truba_jobs_window, jobs)
+            self.assertTrue(jobs.isVisible())
+            self.assertEqual(jobs.table.item(0, 4).text(), "01:30:00")
+            open_desktop.assert_not_called()
+            connect.assert_not_called()
+
     def test_main_execution_target_stays_in_sync_across_workspaces(self):
         window = self.window
         target = window.execution_target

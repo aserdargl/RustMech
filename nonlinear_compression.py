@@ -437,6 +437,10 @@ class RustMechDialog(QDialog):
         self.sync_button.setAutoDefault(False)
         self.sync_button.setToolTip("View RustMech analysis files and synchronized results")
         self.sync_button.clicked.connect(self.show_truba_sync)
+        self.jobs_button = _WorkspaceCommandButton("JOBS")
+        self.jobs_button.setObjectName("secondaryActionBtn")
+        self.jobs_button.setAutoDefault(False)
+        self.jobs_button.setToolTip("TRUBA jobs")
         self.about_button = _WorkspaceCommandButton("About")
         self.about_button.setObjectName("aboutBtn")
         self.about_button.clicked.connect(self.show_about)
@@ -444,7 +448,7 @@ class RustMechDialog(QDialog):
         self.app_settings_button.setObjectName("appSettingsButton")
         self.app_settings_button.setAutoDefault(False)
         self.app_settings_button.clicked.connect(self._show_application_settings)
-        self._compute_commands = (self.truba_connect_button, self.truba_button, self.sync_button)
+        self._compute_commands = (self.truba_connect_button, self.truba_button, self.sync_button, self.jobs_button)
         from ui_language import LanguageSelector
         self.language_selector = LanguageSelector(self.language_manager, self)
 
@@ -1437,6 +1441,7 @@ class RustMechDialog(QDialog):
         self.doe_window = DoEStudioWindow(self, preferences)
         self.doe_page = self.doe_window.doe
         self.lhs_page = self.doe_window.lhs
+        self.jobs_button.clicked.connect(self.doe_page.open_truba_jobs)
         self.design_pool = None
         self.analysis_queue_widget = None
         self.analysis_queue_window = None
@@ -4500,6 +4505,8 @@ class RustMechDialog(QDialog):
         if hasattr(self, "doe_window"):
             for planner in (self.doe_page, self.lhs_page):
                 planner.cancel_all_runs()
+                if planner.truba_jobs_window is not None:
+                    planner.truba_jobs_window.close()
             self.doe_window.training.stop_training()
             self.doe_window.close()
         if self.analysis_queue_widget is not None:
