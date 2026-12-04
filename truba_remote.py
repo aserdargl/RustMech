@@ -35,6 +35,14 @@ def _job_poll_lock(record):
         return _job_followers.setdefault(record["local_directory"], Lock())
 
 
+def validate_walltime(value):
+    if not re.fullmatch(r"\d{1,3}:\d{2}:\d{2}", value):
+        raise ValueError("Use HH:MM:SS for TRUBA wall time.")
+    hours, minutes, seconds = map(int, value.split(":"))
+    if minutes >= 60 or seconds >= 60 or not (hours or minutes or seconds):
+        raise ValueError("Invalid TRUBA wall time.")
+
+
 @dataclass(frozen=True)
 class RemoteContext:
     runtime_python: str = "~/.local/share/RustMech/remote-v1/bin/python"
@@ -75,9 +83,7 @@ class RemoteContext:
             raise ValueError("Runtime path must not contain traversal components.")
         if self.runtime_python.rsplit("/bin/",1)[0] in ("/usr","/usr/local",""):
             raise ValueError("Use a dedicated per-user runtime, not system Python.")
-        if not re.fullmatch(r"\d{1,3}:\d{2}:\d{2}",self.walltime): raise ValueError("Use HH:MM:SS for TRUBA wall time.")
-        h,m,s = map(int,self.walltime.split(":"))
-        if m>=60 or s>=60 or not h+m+s: raise ValueError("Invalid TRUBA wall time.")
+        validate_walltime(self.walltime)
         if type(self.cores) is not int or not 1<=self.cores<=224: raise ValueError("Use 1..224 remote CPU cores.")
         if type(self.memory_mb) is not int or not 1<=self.memory_mb<=4194304: raise ValueError("Invalid remote memory limit.")
         if type(self.gpus) is not int or not 0<=self.gpus<=8: raise ValueError('Invalid remote GPU count.')

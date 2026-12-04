@@ -359,6 +359,9 @@ class RemoteModeUiTests(unittest.TestCase):
             window.jobs_button.click()
             jobs = window.jobs_window
             self.assertTrue(jobs.isVisible())
+            self.assertTrue(jobs.resize_grip.isVisible())
+            self.assertLess(jobs.minimumWidth(), jobs.maximumWidth())
+            self.assertLess(jobs.minimumHeight(), jobs.maximumHeight())
             self.assertFalse(window.doe_window.isVisible())
             def ids():
                 return [jobs.table.item(row, 0).text() for row in range(jobs.table.rowCount())]
@@ -381,9 +384,14 @@ class RemoteModeUiTests(unittest.TestCase):
             jobs.move(120, 130)
             self.app.processEvents()
             geometry = jobs.geometry()
+            jobs.showMaximized()
+            self.app.processEvents()
             jobs.close()
             restored = type(jobs)(window.truba_session.state_dir, window.language_manager, window)
             restored.show()
+            self.assertTrue(restored.isMaximized())
+            restored.showNormal()
+            self.app.processEvents()
             self.assertEqual(restored.geometry(), geometry)
             restored.close()
             window.jobs_button.click()

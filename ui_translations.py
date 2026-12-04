@@ -822,6 +822,10 @@ Queue|Kuyruk
 Account|Hesap
 Wall time|Oturum süresi
 Time limit|Süre sınırı
+Time limit (HH:MM:SS)|Süre sınırı (SS:DD:ss)
+Maximum runtime for each Slurm job.|Her Slurm işi için azami çalışma süresi.
+Use HH:MM:SS for TRUBA wall time.|TRUBA süre sınırını SS:DD:ss biçiminde girin.
+Invalid TRUBA wall time.|Süre sıfır olamaz, dakika ve saniye 00–59 arasında olmalıdır.
 CPU cores|CPU çekirdeği
 GPUs|GPU sayısı
 RAM / GiB|RAM / GiB

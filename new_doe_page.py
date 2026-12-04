@@ -31,6 +31,7 @@ from new_doe_report import (LEARNING_CSV_NAME, REPORT_OPTIONS_NAME, RESULT_OUTPU
 from structure_library import ALL_STRUCTURES_BY_FAMILY, STRUCTURE_FAMILIES, resolve_family_and_name
 from studio_style import (COMBO_WIDTH, CONTROL_HEIGHT, CompactComboBox, CompactSpinBox, NumericLineEdit,
                           SidebarGroupBox)
+from truba_remote import RemoteContext, validate_walltime
 from window_state import show_restored_window
 from ui_language import translate, turkish
 from model import CONTACT_NUMERICAL_FIELDS, GEOMETRY_FIELDS, MATERIAL_FIELDS
@@ -808,7 +809,7 @@ class DoeTrubaJobsWindow(QMainWindow):
 
 
 class DoeRunDialog(QDialog):
-    def __init__(self, parent, target, batch_size, parallel_experiments, *, run):
+    def __init__(self, parent, target, batch_size, parallel_experiments, walltime, *, run):
         super().__init__(parent)
         self.setObjectName("doeRunSettings")
         self.setWindowTitle("Run settings")
@@ -830,6 +831,18 @@ class DoeRunDialog(QDialog):
         target_label.setBuddy(self.target)
         self.target.setAccessibleName(target_label.text())
         form.addRow(target_label, self.target)
+
+        self.walltime = QLineEdit(walltime)
+        self.walltime.setFixedSize(NUMBER_WIDTH, CONTROL_HEIGHT)
+        self.walltime.setPlaceholderText("HH:MM:SS")
+        walltime_label = QLabel("Time limit (HH:MM:SS)")
+        walltime_label.setBuddy(self.walltime)
+        self.walltime.setAccessibleName(walltime_label.text())
+        self.walltime.setToolTip(translate("Maximum runtime for each Slurm job."))
+        form.addRow(walltime_label, self.walltime)
+        time_error = QLabel()
+        time_error.setWordWrap(True)
+        form.addRow(time_error)
 
         self.batch_size = CompactSpinBox()
         self.batch_size.setFixedSize(NUMBER_WIDTH, CONTROL_HEIGHT)
@@ -856,9 +869,19 @@ class DoeRunDialog(QDialog):
             batch_label.setEnabled(self.batch_size.isEnabled())
             self.parallel_experiments.setEnabled(target == "truba_matrix")
             parallel_label.setEnabled(self.parallel_experiments.isEnabled())
+            remote = target != "local"
+            self.walltime.setEnabled(remote)
+            walltime_label.setEnabled(remote)
+            error = ""
+            if remote:
+                try:
+                    validate_walltime(self.walltime.text().strip())
+                except ValueError as exception:
+                    error = translate(str(exception))
+            time_error.setText(error)
+            time_error.setVisible(bool(error))
+            self.confirm.setEnabled(not error)
 
-        self.target.currentIndexChanged.connect(update_controls)
-        update_controls()
         layout.addStretch()
         actions = QHBoxLayout()
         actions.addStretch()
@@ -876,6 +899,9 @@ class DoeRunDialog(QDialog):
         cancel.clicked.connect(self.reject)
         self.confirm.clicked.connect(self.accept)
         layout.addLayout(actions)
+        self.target.currentIndexChanged.connect(update_controls)
+        self.walltime.textChanged.connect(update_controls)
+        update_controls()
 
 
 class DoeRenameDialog(QDialog):
@@ -1048,6 +1074,7 @@ class NewDoePage(QWidget):
         self._name_rule = ()
         self._run_options = {}
         self._parallel_experiments = {}
+        self._walltimes = {}
         self._draft_timer = QTimer(self, interval=300, singleShot=True)
         self._draft_timer.timeout.connect(self.save_draft)
         self.rows = []
@@ -1234,22 +1261,32 @@ class NewDoePage(QWidget):
         key = f"{self.preference_prefix}/runOptions/{operation}"
         parallel = (self._parallel_experiments.get(operation, 1) if self.preferences is None else
                     self.preferences.value(f"{key}/parallelExperiments", 1, type=int))
-        dialog = DoeRunDialog(self, *self.run_options(operation), parallel, run=run)
+        controller = getattr(self.host, "remote_controller", None)
+        default_walltime = (controller.controls["walltime"].text().strip()
+                            if controller is not None else RemoteContext().walltime)
+        walltime = (self._walltimes.get(operation, default_walltime) if self.preferences is None else
+                    self.preferences.value(f"{key}/walltime", default_walltime, type=str))
+        dialog = DoeRunDialog(self, *self.run_options(operation), parallel, walltime, run=run)
         dialog.setWindowIcon(self.run_settings.icon())
 
         def confirm():
             target, size = dialog.target.currentData(), dialog.batch_size.value()
             parallel = dialog.parallel_experiments.value()
+            walltime = None if target == "local" else dialog.walltime.text().strip()
             if self.preferences is None:
                 self._run_options[operation] = (target, size)
                 self._parallel_experiments[operation] = parallel
+                if walltime is not None:
+                    self._walltimes[operation] = walltime
             else:
                 self.preferences.setValue(f"{key}/target", target)
                 self.preferences.setValue(f"{key}/batchSize", size)
                 self.preferences.setValue(f"{key}/parallelExperiments", parallel)
+                if walltime is not None:
+                    self.preferences.setValue(f"{key}/walltime", walltime)
             if run:
                 self.start(remote=target != "local", separate=target != "truba_matrix", batch_size=size,
-                           parallel_experiments=parallel)
+                           parallel_experiments=parallel, walltime=walltime)
 
         dialog.accepted.connect(confirm)
         show_restored_window(dialog)
@@ -1767,7 +1804,7 @@ class NewDoePage(QWidget):
         self.status.setText(f"{len(rows)} experiments ready.")
         self.save_draft()
 
-    def start(self, *, remote=None, separate=True, batch_size=None, parallel_experiments=1):
+    def start(self, *, remote=None, separate=True, batch_size=None, parallel_experiments=1, walltime=None):
         if not self.matrix_current or not self.rows or self.blocking_run is not None:
             return
         directory = choose_analysis_results_folder(self)
@@ -1802,7 +1839,7 @@ class NewDoePage(QWidget):
             return
         if batch_size is None:
             _, batch_size = self.run_options(self.operation.currentData())
-        run = DoeRun(self, directory, controller if remote else None, separate, batch_size)
+        run = DoeRun(self, directory, controller if remote else None, separate, batch_size, walltime if remote else None)
         self.active_runs.append(run)
         self.blocking_run = self.latest_run = self.preview_run = run
         for i in range(len(self.rows)):
@@ -1816,7 +1853,7 @@ class NewDoePage(QWidget):
             try:
                 if parallel_experiments > 1 and len(self.rows) > 1:
                     request["parallel_experiments"] = min(parallel_experiments, len(self.rows))
-                run.job = launch(request, directory, controller)
+                run.job = launch(request, directory, controller, walltime=run.walltime)
             except Exception as error:
                 run.finish_remote("Failed", str(error))
                 return
@@ -1917,10 +1954,11 @@ class NewDoePage(QWidget):
 class DoeRun:
     """Submission and result state for one saved matrix."""
 
-    def __init__(self, page, directory, controller, separate, batch_size):
+    def __init__(self, page, directory, controller, separate, batch_size, walltime):
         self.page = page
         self.directory = directory
         self.controller = controller
+        self.walltime = walltime
         self.grouped_remote = controller is not None and not separate
         self.separate_remote = controller is not None and separate
         self.batch_size = batch_size if self.separate_remote else 1
@@ -2164,7 +2202,7 @@ class DoeRun:
                     row = dict(row, experiment_index=self.index + 1, experiment_count=len(self.rows))
                 if self.batch_size > 1 and self.predecessor_job_id is not None:
                     row["predecessor_job_id"] = self.predecessor_job_id
-                self.job = launch(row, self.case, self.controller)
+                self.job = launch(row, self.case, self.controller, walltime=self.walltime)
             except Exception as error:
                 for index in range(self.index, end):
                     self.record("Failed", index=index, error=str(error))

@@ -5,7 +5,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
-    QHeaderView, QHBoxLayout, QLabel, QMainWindow, QPushButton, QTableWidget,
+    QHeaderView, QHBoxLayout, QLabel, QMainWindow, QPushButton, QSizeGrip, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -56,7 +56,7 @@ def _result_path(record):
 
 class TrubaJobsWindow(QMainWindow):
     def __init__(self, state_dir, language_manager, parent):
-        super().__init__(parent, Qt.WindowType.Window)
+        super().__init__(parent, Qt.WindowType.Window | Qt.WindowType.WindowMinMaxButtonsHint)
         self.setObjectName('trubaJobsWindow')
         self.setWindowTitle('TRUBA jobs')
         self.resize(760, 430)
@@ -105,6 +105,8 @@ class TrubaJobsWindow(QMainWindow):
         self.results_button.setAutoDefault(False)
         self.results_button.clicked.connect(self._open_results)
         actions.addWidget(self.results_button)
+        self.resize_grip = QSizeGrip(central)
+        actions.addWidget(self.resize_grip, alignment=Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom)
         layout.addLayout(actions)
 
         self.timer = QTimer(self, interval=2000)

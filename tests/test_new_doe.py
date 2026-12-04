@@ -104,7 +104,7 @@ class NewDoeTests(unittest.TestCase):
         cancelled.reject()
         self.assertEqual(page.sheet.names, expected)
 
-        def solve(_request, folder, _controller):
+        def solve(_request, folder, _controller, *, walltime=None):
             job = Mock()
             job.done.return_value = True
             job.result.return_value = str(folder)
@@ -149,7 +149,7 @@ class NewDoeTests(unittest.TestCase):
         self.assertTrue(name.endswith(" · EXP-0001"))
         self.assertEqual(page.sheet.index(0, 1).data(), name)
 
-        def solve(_request, folder, _controller):
+        def solve(_request, folder, _controller, *, walltime=None):
             (folder / "status.json").write_text('{"unselected": 123}', encoding="utf-8")
             (folder / "stiffness_mpa.csv").write_text("MPa,XX\nXX,512.5\n", encoding="utf-8")
             job = Mock()
@@ -398,7 +398,7 @@ class NewDoeTests(unittest.TestCase):
         self.assertFalse(page.export_csv.isEnabled())
         self.assert_matrix_header_aligned(page, page.sections["Structure"])
 
-        def solve(request, folder, _controller):
+        def solve(request, folder, _controller, *, walltime=None):
             job = Mock()
             job.done.return_value = True
             index = int(folder.name.split("_")[1])
@@ -1156,7 +1156,7 @@ class NewDoeTests(unittest.TestCase):
         root = Path(self.temp.name)
         choices = ["", str(self.result_folder), "", str(self.result_folder)]
 
-        def solve(_request, folder, _controller):
+        def solve(_request, folder, _controller, *, walltime=None):
             job = Mock()
             job.done.return_value = True
             job.result.return_value = str(folder)
@@ -1195,6 +1195,8 @@ class NewDoeTests(unittest.TestCase):
                          {first_report, second / REPORT_NAME})
 
     def test_run_dialog_selects_target_for_the_matrix(self):
+        from truba_remote import slurm_script
+
         page = self.page()
         page.create()
         controller = self.window.remote_controller
@@ -1217,12 +1219,27 @@ class NewDoeTests(unittest.TestCase):
             launch.assert_not_called()
 
             auth.return_value = object()
-            context, credentials = controller.require_analysis("damask", explicit_target=True)
+            original_walltime = controller.controls["walltime"].text()
+            context, credentials = controller.require_analysis("damask", explicit_target=True, walltime="02:30:00")
             self.assertEqual(credentials, auth.return_value)
             self.assertTrue(context.partition)
-            self.select_run_target(page, "truba_matrix").confirm.click()
+            self.assertEqual(context.walltime, "02:30:00")
+            script = slurm_script(context, "tester", dict(operation="fft_solve", source_sha256="0" * 64))
+            self.assertIn("#SBATCH --time=02:30:00\n", script)
+            self.assertEqual(controller.controls["walltime"].text(), original_walltime)
+            dialog = self.select_run_target(page, "truba_matrix")
+            self.assertTrue(dialog.walltime.isEnabled())
+            dialog.walltime.setText("00:00:00")
+            self.assertFalse(dialog.confirm.isEnabled())
+            dialog.walltime.setText("02:30:00")
+            dialog.walltime.setFocus()
+            QTest.keyClick(dialog.walltime, Qt.Key.Key_Return)
+            self.assertTrue(dialog.isVisible())
+            launch.assert_not_called()
+            dialog.confirm.click()
             self.assertIs(launch.call_args.args[2], controller)
             self.assertEqual(launch.call_args.args[1], self.result_folder)
+            self.assertEqual(launch.call_args.kwargs["walltime"], "02:30:00")
             self.assertTrue(page.truba_jobs_window.isVisible())
             self.assertFalse(controller.requested)
             record = page.directory / "truba" / "remote_job.json"
@@ -1306,9 +1323,10 @@ class NewDoeTests(unittest.TestCase):
         page.create()
         root = Path(self.temp.name)
         records = []
-        def submit(row, case, controller):
+        def submit(row, case, controller, *, walltime=None):
             index = row["experiment_index"]
             self.assertIs(controller, self.controller)
+            self.assertEqual(walltime, "01:30:00")
             self.assertEqual(row["experiment_count"], 2)
             self.assertNotIn("experiment_rows", row)
             folder = case / "truba"
@@ -1327,7 +1345,9 @@ class NewDoeTests(unittest.TestCase):
                 patch.object(self.controller, "auth", return_value=object()), \
                 patch("new_doe_page.launch", side_effect=submit), \
                 patch("new_doe_page.monotonic", return_value=0) as clock:
-            self.select_run_target(page, "truba", 1).confirm.click()
+            dialog = self.select_run_target(page, "truba", 1)
+            dialog.walltime.setText("01:30:00")
+            dialog.confirm.click()
             jobs = page.truba_jobs_window
             self.assertTrue(jobs.isVisible())
             page.advance()
@@ -1432,7 +1452,7 @@ class NewDoeTests(unittest.TestCase):
         root = Path(self.temp.name)
         records = []
 
-        def submit(request, case, controller):
+        def submit(request, case, controller, *, walltime=None):
             first = request["experiment_index"]
             self.assertEqual(request["experiment_count"], 5)
             expected_predecessor = {1: None, 3: "71", 5: "73"}
@@ -1551,6 +1571,7 @@ class NewDoeTests(unittest.TestCase):
             self.assertEqual(dialog.windowIcon().cacheKey(), square_window_icon(page.run_settings.icon()).cacheKey())
             self.assertEqual(dialog.rustmechCaption.height(), 35)
             dialog.target.setCurrentIndex(dialog.target.findData("truba"))
+            dialog.walltime.setText("03:15:00")
             dialog.batch_size.lineEdit().selectAll()
             QTest.keyClicks(dialog.batch_size.lineEdit(), "3")
             QTest.keyClick(dialog.batch_size.lineEdit(), Qt.Key.Key_Return)
@@ -1568,6 +1589,7 @@ class NewDoeTests(unittest.TestCase):
         self.assertEqual(page.run_options("flow_solve"), ("local", 2))
         dialog = page.open_run_options()
         self.assertTrue(dialog.isMaximized())
+        self.assertEqual(dialog.walltime.text(), "03:15:00")
         dialog.showNormal()
         self.app.processEvents()
         self.assertEqual(dialog.geometry(), expected)

@@ -312,7 +312,7 @@ class RemoteController(QObject):
         if not self.session_watch or not self.session.get("ready"): return False
         return self.capabilities is not None and bool(self.capabilities.get("mesh"))
 
-    def context(self, *, use_session=True):
+    def context(self, *, use_session=True, walltime=None):
         if self.controls['partition'].currentData() == 'auto' and not (self.session and self.session.get('state') not in ('released', 'ended')):
             self.apply_queue_limits()
         values = {key:control.currentData() if key == 'partition' else control.value() if key in ('cores', 'gpus', 'memory_mb', 'parallel_jobs') else control.text().strip() for key,control in self.controls.items()}
@@ -322,6 +322,8 @@ class RemoteController(QObject):
                                    self.session.get("state") == "ended" and self.session.get("job_id"))
         if active and 'context' in self.session:
             values.update({key: self.session['context'].get(key, values[key]) for key in values})
+        if walltime is not None:
+            values['walltime'] = walltime
         context = RemoteContext(**values,
                                 session_id=str(self.session.get("job_id", "")) if active else "")
         if active and not context.session_id:
@@ -786,10 +788,10 @@ class RemoteController(QObject):
     def require(self,capability,settings=None, *, allow_handover=False):
         return self._require(capability, settings, allow_handover=allow_handover)
 
-    def require_analysis(self, capability, settings=None, *, explicit_target=False):
+    def require_analysis(self, capability, settings=None, *, explicit_target=False, walltime=None):
         """Use the verified workflow when available, or submit to Slurm directly."""
         if self.ready and (capability not in ("learning", "tpt_fem_test") or self.capabilities.get(capability)):
-            context, auth = self._require(capability, settings, explicit_target=explicit_target)
+            context, auth = self._require(capability, settings, explicit_target=explicit_target, walltime=walltime)
             return analysis_submission_context(context, self.queue_catalog), auth
         if self.closing:
             raise RuntimeError("RustMech is closing.")
@@ -798,7 +800,7 @@ class RemoteController(QObject):
         auth = self.auth()
         if auth is None:
             raise RuntimeError("Connect to TRUBA to submit the analysis.")
-        context = self.context(use_session=False)
+        context = self.context(use_session=False, walltime=walltime)
         cores = settings.cores if capability == "kratos" and settings is not None else context.cores
         if context.partition != "auto" and cores > context.cores:
             raise ValueError("Solver CPU count exceeds the TRUBA request. Increase remote CPU cores or reduce solver cores.")
@@ -831,7 +833,7 @@ class RemoteController(QObject):
         study_name = self.study_name.text().strip()
         return replace(context, study_name=study_name)
 
-    def _require(self, capability, settings, *, allow_handover=False, explicit_target=False):
+    def _require(self, capability, settings, *, allow_handover=False, explicit_target=False, walltime=None):
         if self.closing: raise RuntimeError('RustMech is closing.')
         can_renew = (allow_handover and self.session and self.session.get('state') == 'ended'
                      and self.session.get('context', {}).get('auto_renew', True)
@@ -848,7 +850,7 @@ class RemoteController(QObject):
             raise RuntimeError(self.capabilities.get("reasons",{}).get(capability,f"{capability} is unavailable or unsupported on TRUBA."))
         if settings is not None and capability in ("mesh","kratos") and settings.mesh_type not in self.capabilities.get("mesh_types",[]):
             raise RuntimeError(f"The remote runtime does not support {settings.mesh_type} meshing.")
-        context = self.context()
+        context = self.context(walltime=walltime)
         if settings is not None and capability=="kratos":
             if settings.cores > context.cores:
                 raise RuntimeError("Solver CPU count exceeds the TRUBA allocation. Increase remote CPU cores or reduce solver cores.")
