@@ -19,6 +19,8 @@ struct Case {
     poisson: f64,
     area_mm2: f64,
     planes_mm: [f64; 2],
+    #[serde(default)]
+    platen_friction: [f64; 2],
     element: String,
     points: Vec<[f64; 3]>,
     cells: Vec<Vec<usize>>,
@@ -43,6 +45,15 @@ impl Case {
             return Err(
                 "Invalid test travel, step count, material, reference area or fixture spacing"
                     .into(),
+            );
+        }
+        if !self
+            .platen_friction
+            .iter()
+            .all(|mu| (0.0..=2.0).contains(mu))
+        {
+            return Err(
+                "Lower and upper platen friction coefficients must be between 0 and 2".into(),
             );
         }
         let cell =
@@ -110,6 +121,7 @@ fn run(case: Case) -> Result<(), Box<dyn Error>> {
         case.poisson,
         case.travel_mm,
         case.steps,
+        case.platen_friction,
         |step, stroke, top, bottom| {
             println!(
                 "Step {step}/{}: displacement {stroke:.6e} mm, force {top:.6e} N",

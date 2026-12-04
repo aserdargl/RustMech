@@ -76,18 +76,20 @@ def install_truba(binary, *, tests=False):
         digest = hashlib.file_digest(stream, 'sha256').hexdigest()
     transport = RemoteTransport(RemoteContext(transport='ssh'), truba_auth())
     home = transport.command('printf %s "$HOME"').strip()
+    runtime = f'{home}/{INSTALL_DIR}'
     name = 'tpt-fem'
     check = 'elasticity --help >/dev/null'
     if tests:
         from tpt_fem_tests import TEST_PROGRAM, TEST_VERSION
 
         name = TEST_PROGRAM
+        runtime = f'{runtime}/{TEST_VERSION}'
         expected = shlex.quote(f'{TEST_PROGRAM} {TEST_VERSION}')
         check = f'--version | grep -Fx -- {expected} >/dev/null'
-    target = f'{home}/{INSTALL_DIR}/{name}'
-    pending = f'{home}/{INSTALL_DIR}/.{uuid.uuid4().hex}'
+    target = f'{runtime}/{name}'
+    pending = f'{runtime}/.{uuid.uuid4().hex}'
     quoted_pending = shlex.quote(pending)
-    transport.command(f'umask 077; mkdir -p -- {shlex.quote(f"{home}/{INSTALL_DIR}")}')
+    transport.command(f'umask 077; mkdir -p -- {shlex.quote(runtime)}')
     try:
         transport.put(binary, pending)
         transport.command(f"set -eo pipefail\nprintf '%s  %s\\n' {digest} {quoted_pending} | sha256sum -c -\n"

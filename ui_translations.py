@@ -13,7 +13,9 @@ Increments|Adım sayısı
 Reference area|Referans alanı
 Linear elastic material|Doğrusal elastik malzeme
 Copy Model values|Model değerlerini kopyala
-Rigid, frictionless platens|Rijit, sürtünmesiz plakalar
+Coulomb friction from Model|Model ekranındaki Coulomb sürtünmesi
+Select frictional or frictionless contact for both platens in Model.|Model ekranında iki plaka için de sürtünmeli veya sürtünmesiz teması seçin.
+Select HEX8 or TET4 in Model for platen contact.|Plaka teması için Model ekranında HEX8 veya TET4 seçin.
 HEX8 or TET4|HEX8 veya TET4
 Bonded end faces|Bağlı uç yüzleri
 Z-axis loading|Z ekseninde yükleme

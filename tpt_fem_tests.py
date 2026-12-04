@@ -15,11 +15,23 @@ from tpt_fem import executable
 
 
 TEST_PROGRAM = 'rustmech-tpt-fem-tests'
-TEST_VERSION = '0.1.0'
+TEST_VERSION = '0.2.0'
 FORCE_CURVE = 'force_displacement.csv'
 STRESS_CURVE = 'stress_strain.csv'
 PLATEN_FILES = ('bottom_platen.stl', 'top_platen_deformed.stl')
 MODES = {'compression': 'Bonded compression', 'tension': 'Tension', 'platens': 'Platen compression'}
+
+
+def platen_friction(settings):
+    """Resolve the effective lower and upper coefficients from Model."""
+    types = settings.bottom_platen_contact, settings.top_platen_contact
+    if any(mode not in ('frictional', 'frictionless') for mode in types):
+        raise ValueError('Select frictional or frictionless contact for both platens in Model.')
+    coefficients = settings.bottom_platen_friction_coeff, settings.top_platen_friction_coeff
+    effective = tuple(mu if mode == 'frictional' else 0. for mu, mode in zip(coefficients, types))
+    if any(not isfinite(mu) or not 0. <= mu <= 2. for mu in effective):
+        raise ValueError('Lower and upper platen friction coefficients must be between 0 and 2.')
+    return effective
 
 
 @dataclass(frozen=True)
@@ -40,8 +52,10 @@ class TestOptions:
             raise ValueError('Select tension for the ASTM tensile specimen.')
         if self.mode == 'tension' and settings.test_profile == 'iso13314_cube':
             raise ValueError('Select a compression test for the ISO compression specimen.')
-        if self.mode == 'platens' and settings.mesh_type not in {'HEX8', 'TET4'}:
-            raise ValueError('Select HEX8 or TET4 in Model for frictionless platen contact.')
+        if self.mode == 'platens':
+            if settings.mesh_type not in {'HEX8', 'TET4'}:
+                raise ValueError('Select HEX8 or TET4 in Model for platen contact.')
+            platen_friction(settings)
         if settings.mesh_type not in {'HEX8', 'TET4', 'HEX20', 'TET10'}:
             raise ValueError('tpt-fem tests support HEX8, HEX20, TET4 and TET10.')
         if not (isfinite(self.travel_mm) and self.travel_mm > 0
@@ -54,7 +68,7 @@ class TestOptions:
 
 
 def test_executable():
-    return executable().with_name(TEST_PROGRAM + ('.exe' if os.name == 'nt' else ''))
+    return executable().parent / TEST_VERSION / (TEST_PROGRAM + ('.exe' if os.name == 'nt' else ''))
 
 
 def check_test_binary(binary=None):
@@ -108,10 +122,15 @@ def prepare_mesh(settings, options, grid):
 
     parameters = {**asdict(options), 'area_mm2': area, 'planes_mm': [0., settings.size],
                   'element': settings.mesh_type}
+    if options.mode == 'platens':
+        parameters['platen_friction'] = platen_friction(settings)
     statement = {**parameters, 'reference_area_basis': area_basis,
                  'strain_basis': 'signed fixture displacement / initial fixture separation',
-                 'fixture': 'rigid frictionless unilateral contact' if options.mode == 'platens' else 'bonded end faces',
+                 'fixture': 'rigid unilateral contact with Coulomb friction' if options.mode == 'platens' else 'bonded end faces',
                  'material': 'small-strain isotropic linear elasticity', 'force_sign': 'positive for tension'}
+    if options.mode == 'platens':
+        lower, upper = parameters['platen_friction']
+        statement['platen_friction'] = dict(lower=lower, upper=upper)
     data = json.dumps({**parameters, 'points': points.tolist(), 'cells': cells.tolist()},
                       separators=(',', ':'), allow_nan=False).encode('utf-8')
     fixture_data = {}

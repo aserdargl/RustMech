@@ -132,7 +132,7 @@ class TptFemWorkspace(QWidget):
             if not self._copied_model:
                 self.copy_model()
             self.status.clear()
-            self.fixture_note.setText(translate('Rigid, frictionless platens · HEX8 or TET4' if mode == 'platens'
+            self.fixture_note.setText(translate('Coulomb friction from Model · HEX8 or TET4' if mode == 'platens'
                                                else 'Bonded end faces · Z-axis loading'))
 
     def update_buttons(self):
