@@ -1268,8 +1268,9 @@ class NewDoeTests(unittest.TestCase):
                                                   experiment_index=1, experiment_end=2, local_directory=str(root))
             page.advance()
             self.assertEqual(page.sheet.states, ["Running", "Running"])
+            self.assertEqual(jobs.table.item(0, 4).text(), "—")
             job.remote_status.return_value = dict(job_id="71", state="RUNNING", experiment_index=2,
-                                                  local_directory=str(root))
+                                                  local_directory=str(root), context={"walltime": "04:30:00"})
             page.advance()
             self.assertEqual(jobs.table.rowCount(), 1)
             self.assertEqual([jobs.table.item(0, col).text() for col in range(3)],
@@ -1284,6 +1285,8 @@ class NewDoeTests(unittest.TestCase):
             page.advance()
             self.assertEqual(jobs.table.rowCount(), 1)
             self.assertEqual(jobs.table.item(0, 2).text(), "Analysis complete · results downloaded")
+            self.assertEqual(jobs.table.horizontalHeaderItem(4).text(), "Time limit")
+            self.assertEqual(jobs.table.item(0, 4).text(), "04:30:00")
             launch.assert_called_once()
             self.assertEqual(launch.call_args.args[0]["experiment_rows"], page.rows)
             self.assertEqual(page.sheet.states, ["Failed", "Completed"])
@@ -1311,7 +1314,7 @@ class NewDoeTests(unittest.TestCase):
             folder = case / "truba"
             folder.mkdir()
             record = dict(request_id=f"request-{index}", job_id=str(70 + index), state="submitted",
-                          local_directory=str(folder))
+                          local_directory=str(folder), context={"walltime": f"0{index}:00:00"})
             (folder / "remote_job.json").write_text(json.dumps(record))
             records.append(record)
             job = Mock()
@@ -1337,6 +1340,7 @@ class NewDoeTests(unittest.TestCase):
             self.assertFalse(jobs.isVisible())
             self.assertEqual(jobs.table.rowCount(), 2)
             self.assertEqual([jobs.table.item(row, 1).text() for row in range(2)], ["71", "72"])
+            self.assertEqual([jobs.table.item(row, 4).text() for row in range(2)], ["01:00:00", "02:00:00"])
             page.truba_jobs_button.click()
             self.assertTrue(jobs.isVisible())
             self.assertEqual(page.sheet.states, ["Queued", "Queued"])
