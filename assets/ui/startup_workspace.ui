@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>StartupWorkspaceForm</class>
+ <widget class="QWidget" name="StartupWorkspaceForm">
+  <layout class="QVBoxLayout" name="chooserLayout">
+   <property name="spacing"><number>12</number></property>
+   <property name="leftMargin"><number>16</number></property>
+   <property name="topMargin"><number>14</number></property>
+   <property name="rightMargin"><number>16</number></property>
+   <property name="bottomMargin"><number>16</number></property>
+   <item>
+    <widget class="QLabel" name="workspaceQuestion">
+     <property name="text"><string>Which workspace would you like to open?</string></property>
+     <property name="alignment"><set>Qt::AlignCenter</set></property>
+    </widget>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="workspaceChoices">
+     <property name="spacing"><number>12</number></property>
+     <item>
+      <widget class="QPushButton" name="molecularDynamicsChoice">
+       <property name="text"><string>Molecular dynamics</string></property>
+       <property name="autoDefault"><bool>false</bool></property>
+       <property name="managesLocalizedWidth" stdset="0"><bool>true</bool></property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="analysisChoice">
+       <property name="text"><string>Analysis</string></property>
+       <property name="autoDefault"><bool>false</bool></property>
+       <property name="managesLocalizedWidth" stdset="0"><bool>true</bool></property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

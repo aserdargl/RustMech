@@ -1,8 +1,8 @@
 """Per-user application preferences shared by the desktop workspaces."""
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QCheckBox, QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import QCheckBox, QDialog, QHBoxLayout, QLabel, QPushButton
 
+from qt_widget_forms import install_form
 from studio_style import CONTROL_HEIGHT, STUDIO_STYLESHEET, CompactSpinBox, stepper_with_unit
 from ui_language import install_language
 
@@ -26,11 +26,10 @@ def show_application_settings(parent, preferences, *, on_periodic_colors_changed
     dialog.setObjectName("applicationSettings")
     dialog.setWindowTitle("Settings")
     dialog.setStyleSheet(STUDIO_STYLESHEET)
-    layout = QVBoxLayout(dialog)
-    layout.setContentsMargins(12, 10, 12, 12)
+    install_form(dialog, "application_settings")
 
-    def add_checkbox(label, key, default, on_change=None):
-        checkbox = QCheckBox(label)
+    def bind_checkbox(name, key, default, on_change=None):
+        checkbox = dialog.findChild(QCheckBox, name)
         checkbox.setChecked(preferences.value(key, default, type=bool))
 
         def save(enabled):
@@ -40,23 +39,19 @@ def show_application_settings(parent, preferences, *, on_periodic_colors_changed
                 on_change(enabled)
 
         checkbox.toggled.connect(save)
-        layout.addWidget(checkbox)
 
-    add_checkbox("Ask which workspace to open at startup", ASK_WORKSPACE_ON_STARTUP, False)
-    add_checkbox("Color periodic table borders by element family", PERIODIC_TABLE_FAMILY_COLORS, True,
-                 on_periodic_colors_changed)
+    bind_checkbox("askWorkspace", ASK_WORKSPACE_ON_STARTUP, False)
+    bind_checkbox("familyColors", PERIODIC_TABLE_FAMILY_COLORS, True, on_periodic_colors_changed)
 
     font_size = CompactSpinBox()
     font_size.setObjectName("periodicTableFontSize")
     font_size.setRange(*PERIODIC_TABLE_FONT_RANGE)
     font_size.setValue(periodic_table_font_size(preferences))
-    label = QLabel("Periodic Table Font Size")
+    label = dialog.findChild(QLabel, "fontSizeLabel")
     label.setBuddy(font_size)
-    font_row = QHBoxLayout()
-    font_row.addWidget(label)
+    font_row = dialog.findChild(QHBoxLayout, "fontSizeRow")
     font_row.addWidget(stepper_with_unit(font_size, "px"))
     font_row.addStretch()
-    layout.addLayout(font_row)
 
     def save_font_size(size):
         preferences.setValue(PERIODIC_TABLE_FONT_SIZE, size)
@@ -66,11 +61,9 @@ def show_application_settings(parent, preferences, *, on_periodic_colors_changed
 
     font_size.valueChanged.connect(save_font_size)
 
-    close = QPushButton("Close")
-    close.setAutoDefault(False)
+    close = dialog.findChild(QPushButton, "closeSettings")
     close.setFixedHeight(CONTROL_HEIGHT)
     close.clicked.connect(dialog.accept)
-    layout.addWidget(close, alignment=Qt.AlignmentFlag.AlignRight)
 
     install_language().localize_tree(dialog)
     dialog.exec()

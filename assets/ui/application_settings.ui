@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>ApplicationSettingsForm</class>
+ <widget class="QWidget" name="ApplicationSettingsForm">
+  <layout class="QVBoxLayout" name="settingsLayout">
+   <property name="leftMargin"><number>12</number></property>
+   <property name="topMargin"><number>10</number></property>
+   <property name="rightMargin"><number>12</number></property>
+   <property name="bottomMargin"><number>12</number></property>
+   <item>
+    <widget class="QCheckBox" name="askWorkspace">
+     <property name="text"><string>Ask which workspace to open at startup</string></property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QCheckBox" name="familyColors">
+     <property name="text"><string>Color periodic table borders by element family</string></property>
+    </widget>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="fontSizeRow">
+     <item>
+      <widget class="QLabel" name="fontSizeLabel">
+       <property name="text"><string>Periodic Table Font Size</string></property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item alignment="Qt::AlignRight">
+    <widget class="QPushButton" name="closeSettings">
+     <property name="text"><string>Close</string></property>
+     <property name="autoDefault"><bool>false</bool></property>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>MechanicShell</class>
+ <widget class="QWidget" name="MechanicShell">
+  <layout class="QVBoxLayout" name="workspaceLayout" stretch="0,1">
+   <property name="spacing"><number>0</number></property>
+   <property name="leftMargin"><number>0</number></property>
+   <property name="topMargin"><number>0</number></property>
+   <property name="rightMargin"><number>0</number></property>
+   <property name="bottomMargin"><number>0</number></property>
+   <item>
+    <widget class="QFrame" name="mainWorkspaceHeader">
+     <property name="sizePolicy"><sizepolicy hsizetype="Preferred" vsizetype="Fixed"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property>
+     <layout class="QVBoxLayout" name="headerLayout">
+      <property name="leftMargin"><number>3</number></property>
+      <property name="topMargin"><number>4</number></property>
+      <property name="rightMargin"><number>3</number></property>
+      <property name="bottomMargin"><number>4</number></property>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QTabWidget" name="workspaceTabs">
+     <property name="sizePolicy"><sizepolicy hsizetype="Preferred" vsizetype="Ignored"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property>
+     <widget class="QWidget" name="modelWorkspace">
+      <attribute name="title"><string>Mechanic</string></attribute>
+      <layout class="QVBoxLayout" name="modelLayout">
+       <property name="spacing"><number>2</number></property>
+       <property name="leftMargin"><number>4</number></property>
+       <property name="topMargin"><number>2</number></property>
+       <property name="rightMargin"><number>4</number></property>
+       <property name="bottomMargin"><number>0</number></property>
+      </layout>
+     </widget>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

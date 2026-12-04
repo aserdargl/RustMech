@@ -68,6 +68,7 @@ from studio_style import (ActionFlowLayout, CompactDoubleSpinBox, CONTROL_HEIGHT
                           SidebarGroupBox, configure_form, field_label, mesh_precision_stepper,
                           stepper_with_unit)
 from sidebar_splitter import SidebarSplitter
+from qt_widget_forms import install_form
 from setup_help import GEOMETRY_HELP
 from truba_sync import TrubaSession, TrubaSyncWindow
 from truba_desktop import connect_truba_desktop, open_truba_desktop
@@ -374,20 +375,12 @@ class RustMechDialog(QDialog):
         self.setObjectName("rustMechWindow")
         self.setStyleSheet(STUDIO_STYLESHEET)
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-
+        install_form(self, "mechanic_shell")
         self.mpm_workspace_index = None
         self.tpt_fem_workspace_index = None
-        self.workspace_tabs = QTabWidget()
-        self.workspace_tabs.setObjectName("workspaceTabs")
-        # Hidden DoE pages must not impose their preferred height on the model view.
-        self.workspace_tabs.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Ignored)
-        model_workspace = QWidget()
-        model_layout = QVBoxLayout(model_workspace)
-        model_layout.setContentsMargins(4, 2, 4, 0)
-        model_layout.setSpacing(2)
+        self.workspace_tabs = self.findChild(QTabWidget, "workspaceTabs")
+        model_layout = self.workspace_tabs.widget(0).layout()
+        header_layout = self.findChild(QFrame, "mainWorkspaceHeader").layout()
 
         self.main_splitter = SidebarSplitter()
         self.main_splitter.setObjectName("mechanicSettingsSplitter")
@@ -404,13 +397,6 @@ class RustMechDialog(QDialog):
         left = QVBoxLayout(panel)
         left.setContentsMargins(5, 0, 5, 4)
         left.setSpacing(2)
-
-        header = QFrame()
-        header.setObjectName("mainWorkspaceHeader")
-        header.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-        layout.addWidget(header)
-        header_layout = QVBoxLayout(header)
-        header_layout.setContentsMargins(3, 4, 3, 4)
 
         self.brand_title_label = QLabel("Nonlinear Compression")
         self.brand_title_label.setObjectName("brandTitle")
@@ -1460,7 +1446,6 @@ class RustMechDialog(QDialog):
         self.main_splitter.setStretchFactor(1, 1)
         self.main_splitter.setSizes([300, 1116])
         model_layout.insertWidget(0, self.main_splitter, 1)
-        self.workspace_tabs.addTab(model_workspace, "Mechanic")
         # Keep workspace indices stable for existing integrations. Selecting
         # this entry opens the independent window and returns to the model.
         self.workspace_tabs.addTab(QWidget(), "&Experimental Design")
@@ -1526,8 +1511,7 @@ class RustMechDialog(QDialog):
             lambda _: sync_workspace_context(self.tpt_fem_workspace_index)
             if self.workspace_tabs.currentIndex() == self.tpt_fem_workspace_index else None)
         self.workspace_tabs.tabBar().hide()
-        layout.addWidget(self.workspace_tabs, 1)
-        layout.addWidget(self.status_banner)
+        self.layout().addWidget(self.status_banner)
         model_layout.addWidget(self.operation_progress)
 
         for button_type in (QPushButton, QToolButton):
@@ -4598,26 +4582,14 @@ def _choose_startup_workspace(language):
     dialog.setProperty("centerOnOpen", True)
     dialog.setWindowTitle("RustMech")
     dialog.setStyleSheet(STUDIO_STYLESHEET)
-    layout = QVBoxLayout(dialog)
-    layout.setContentsMargins(16, 14, 16, 16)
-    layout.setSpacing(12)
-    question = QLabel("Which workspace would you like to open?")
-    question.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    layout.addWidget(question)
-
-    buttons = QHBoxLayout()
-    buttons.setSpacing(12)
+    install_form(dialog, "startup_workspace")
+    buttons = dialog.findChild(QHBoxLayout, "workspaceChoices")
     buttons.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-    layout.addLayout(buttons)
     choices = {1: "md", 2: "analysis"}
-    controls = []
-    for result, label in ((1, "Molecular dynamics"), (2, "Analysis")):
-        button = QPushButton(label)
-        button.setAutoDefault(False)
-        button.setProperty("managesLocalizedWidth", True)
+    controls = (dialog.findChild(QPushButton, "molecularDynamicsChoice"),
+                dialog.findChild(QPushButton, "analysisChoice"))
+    for result, button in zip(choices, controls):
         button.clicked.connect(partial(dialog.done, result))
-        buttons.addWidget(button)
-        controls.append(button)
     language.localize_tree(dialog)
     side = max(150, max(button.sizeHint().width() for button in controls))
     for button in controls:

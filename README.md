@@ -26,6 +26,30 @@ TRUBA bağlantısı, TET4/TET10 ağ üretimi ve ANSYS MAPDL için sırasıyla
 `requirements-truba.txt`, `requirements-tet10.txt` ve `requirements-mapdl.txt`
 dosyalarını `python -m pip install -r` ile yükleyin.
 
+### C++ Qt Widgets arayüzü
+
+Ana pencerenin üst alanı, çalışma alanı sekmeleri, mekanik çalışma alanı
+yerleşimi, Ayarlar ve açılış seçicisi `assets/ui` altındaki Qt Designer formlarından
+üretilir. C++ bileşeni mevcut PySide6 olay döngüsünde çalışır. Paylaşılan
+sayısal kontroller, pencere tercihleri ve analiz bağlantıları bu döngüyü
+kullanmaya devam eder.
+
+Windows'ta VS 2022 x64 geliştirici kabuğunda, PySide6 ile aynı sürümdeki
+Qt 6.11.0 MSVC x64 SDK'sının yolunu kullanarak bileşeni derleyin.
+
+```powershell
+$qtSdk = 'C:\Qt\6.11.0\msvc2022_64'
+$build = 'D:\Temp_Test\RustMech_test\temp_test\test_x\rustmech_x\qt_widgets_build_x'
+cmake -S native/qt_widgets -B $build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$qtSdk"
+cmake --build $build
+cmake --install $build --prefix native/bin
+.\Run-RustMech.ps1
+```
+
+RustMech, `native/bin` altındaki arayüz kitaplığını otomatik bulur.
+`RUSTMECH_QT_WIDGETS_LIBRARY` ile farklı bir dosya seçilebilir. Kitaplık
+kurulmadığında aynı formlar Qt'nin çalışma zamanı yükleyicisiyle açılır.
+
 RustMech’i kaynak koddan çalıştırırken **HPC** ve **Connect**, komşu
 `TRUBA` klasöründeki `main.py` dosyasını TRUBA’nın kendi Windows sanal
 ortamıyla başlatır. Kaynak klasörü başka bir konumdaysa
