@@ -155,23 +155,25 @@ if [ -s ready ]; then printf 'SESSION_READY=%s\\n' "$(cat ready)"; fi
     terminal = re.search(r'^SESSION_TERMINAL=(.*)$', reply, re.M)
     if terminal:
         record['terminal_state'] = terminal[1].strip().rstrip('|')
-    from truba_handover import renewal_due
+    from truba_handover import LOCK, renewal_due
     if renewal_due(record):
         record['renewal_due_seen'] = True
     if len(fields) > 3:
         record['allocated_partition'] = fields[3]
     if len(fields) > 4:
         record['allocated_nodes'] = fields[4]
-    if save_path is None:
-        current = saved_session()
-        if (current and current.get('username') == record.get('username')
-                and any(item.get('job_id') == record.get('job_id') for item in current.get('previous_sessions', []))):
-            return current
-        if current and current.get('job_id') == record.get('job_id') and current.get('renewal_disabled'):
-            if current.get('state') == 'released':
+    with LOCK:
+        current = json.loads(destination.read_text(encoding='utf-8')) if destination.exists() else None
+        if current and current.get('username') == record.get('username'):
+            if save_path is None and any(item.get('job_id') == record.get('job_id')
+                                         for item in current.get('previous_sessions', [])):
                 return current
-            record['renewal_disabled'] = True
-    write_record(destination, record)
+            if current.get('job_id') == record.get('job_id'):
+                if current.get('state') == 'released':
+                    return current
+                if current.get('renewal_disabled'):
+                    record['renewal_disabled'] = True
+        write_record(destination, record)
     return record
 
 

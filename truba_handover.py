@@ -108,6 +108,29 @@ def context_for_request(context, auth=None, *, cancelled=None, marker=None, on_p
             time.sleep(2)
 
 
+def release_job_allocation(record, auth):
+    """Release only the selected Slurm allocation and update its tracked copy."""
+    with LOCK:
+        current = saved_session()
+        if _belongs(current, record):
+            released = release_session(dict(current, renewal_disabled=True), auth, _related=False)
+            write_record(session_path(), released)
+            return
+        path = successor_path()
+        if path.exists():
+            successor = json.loads(path.read_text(encoding='utf-8'))
+            if _belongs(successor, record):
+                write_record(path, release_session(successor, auth, _related=False))
+                return
+        previous = (current or {}).get('previous_sessions', [])
+        for index, item in enumerate(previous):
+            if _belongs(item, record):
+                previous[index] = release_session(item, auth, _related=False)
+                write_record(session_path(), current)
+                return
+        release_session(record, auth, _related=False)
+
+
 def release_related(record, auth=None):
     """Explicit release/close cancels every prepared or draining allocation."""
     with LOCK:

@@ -6,7 +6,7 @@ import re
 
 from PySide6.QtCore import QThread, Signal
 
-from truba_jobs import HOST, SLURM_TERMINAL_STATES
+from truba_jobs import HOST, SLURM_TERMINAL_STATES, cancel_remote
 from truba_remote import sync_background_analysis
 
 
@@ -25,6 +25,7 @@ OPERATIONS = {
     'tpt_fem_test': 'tpt-fem material test',
 }
 TERMINAL = SLURM_TERMINAL_STATES | {'DOWNLOADED', 'RELEASED', 'ENDED'}
+STOPPABLE = {'PENDING', 'QUEUED', 'RUNNING'}
 MONITORED_ANALYSES = {'mechanical', 'fft_solve', 'peridynamic_solve', 'flow_solve', 'thermal_solve', 'mpm_solve',
                       'convergence_level', 'doe_solve', 'learning_train', 'tpt_fem_solve', 'tpt_fem_test'}
 
@@ -32,6 +33,34 @@ MONITORED_ANALYSES = {'mechanical', 'fft_solve', 'peridynamic_solve', 'flow_solv
 def job_state(record):
     state = str(record.get('state', '')).upper().partition('|')[0].split()
     return state[0].rstrip('+') if state else ''
+
+
+def history_job_key(path, record):
+    return str(path), record.get('remote_directory'), str(record['job_id'])
+
+
+def history_job_state(record):
+    state = job_state({'state': record.get('terminal_state') or record.get('state') or ''})
+    if state == 'SESSION':
+        return 'RUNNING' if record['state'].startswith('session · running') else 'QUEUED'
+    return state
+
+
+def cancel_history_job(directory, key, auth):
+    # The modal confirmation and background refresh can outlive the selected row.
+    for path, record in job_history(directory):
+        if history_job_key(path, record) != key or history_job_state(record) not in STOPPABLE:
+            continue
+        if record.get('kind') == 'rustmech_session':
+            from truba_handover import release_job_allocation
+            release_job_allocation(record, auth)
+        elif record.get('kind') == 'esen':
+            from esen_jobs import cancel_esen_job
+            cancel_esen_job(path.parent, record['job_id'], auth)
+        else:
+            cancel_remote(path, auth)
+        return True
+    return False
 
 
 def terminal_record(record):

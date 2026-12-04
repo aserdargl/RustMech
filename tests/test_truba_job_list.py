@@ -4,9 +4,12 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from truba_jobs import HOST, write_record
-from truba_job_list import job_date, job_description, job_history, job_walltime, unfinished_records
+from truba_job_list import (cancel_history_job, history_job_key, job_date, job_description,
+                            job_history, job_walltime, unfinished_records)
 
 
 class JobListTests(unittest.TestCase):
@@ -67,6 +70,58 @@ class JobListTests(unittest.TestCase):
         records = [record for _, record in job_history(directory)]
         self.assertEqual([record['job_id'] for record in records], ['3', '5', '4'])
         self.assertEqual([job_walltime(record) for record in records], ['04:00:00', '72:00:00', '72:00:00'])
+
+    def test_cancel_history_job_rechecks_the_current_status(self):
+        path, pending = self.record('45')
+        key = history_job_key(path, pending)
+        auth = object()
+        with patch('truba_job_list.cancel_remote') as cancel:
+            cancel_history_job(self.directory, key, auth)
+            cancel.assert_called_once_with(path, auth)
+            write_record(path, dict(pending, state='COMPLETED'))
+            cancel_history_job(self.directory, key, auth)
+            cancel.assert_called_once()
+
+    def test_jobs_context_menu_targets_clicked_row_after_sorting(self):
+        from PySide6.QtCore import QObject, Qt, Signal
+        from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QWidget
+        from truba_jobs_window import TrubaJobsWindow
+
+        class Language(QObject):
+            changed = Signal(str)
+
+            def localize_tree(self, widget):
+                pass
+
+        class SelectFirstAction(QMenu):
+            def exec(self, position):
+                return self.actions()[0]
+
+        app = QApplication.instance() or QApplication([])
+        parent = QWidget()
+        self.addCleanup(parent.close)
+        auth = object()
+        parent.truba_session = SimpleNamespace(analysis_auth=lambda: auth)
+        self.record('200', submitted_at=1700000002)
+        self.record('400', submitted_at=1700000003, state='RUNNING|None')
+        self.record('300', submitted_at=1700000001, state='COMPLETED')
+        window = TrubaJobsWindow(self.directory, Language(parent), parent)
+        self.addCleanup(window.close)
+        window.show()
+        app.processEvents()
+        window.table.sortItems(4, Qt.SortOrder.AscendingOrder)
+        window.table.selectRow(2)
+        with patch('truba_jobs_window.QMenu', SelectFirstAction), \
+                patch.object(QMessageBox, 'question', return_value=QMessageBox.StandardButton.Yes) as confirm, \
+                patch('truba_jobs_window.cancel_history_job') as cancel:
+            window._job_menu(window.table.visualItemRect(window.table.item(0, 0)).center())
+            confirm.assert_not_called()
+            window._job_menu(window.table.visualItemRect(window.table.item(1, 0)).center())
+            key, future = window.cancellation
+            future.result(timeout=2)
+            window._poll_cancellation()
+            self.assertEqual(key[-1], '200')
+            cancel.assert_called_once_with(self.directory, key, auth)
 
 
 if __name__ == '__main__':

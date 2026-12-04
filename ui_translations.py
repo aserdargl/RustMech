@@ -1633,6 +1633,7 @@ TEMPLATES = {
     'Deleted {count} files from TRUBA.': 'TRUBA’dan {count} dosya silindi.',
     'Deleted {count} files from TRUBA. Failed: {failed}.':
         'TRUBA’dan {count} dosya silindi. Silinemeyen: {failed}.',
+    'Cancel Slurm job {job_id}?': '{job_id} numaralı Slurm işi iptal edilsin mi?',
     'Cancel Slurm job {job_id}? This stops the entire allocation and any analyses using it.':
         '{job_id} numaralı Slurm işi iptal edilsin mi? Tahsisin tamamı ve onu kullanan analizler durdurulur.',
     'Cancel {count} selected Slurm jobs? This stops each allocation and any analyses using it.':

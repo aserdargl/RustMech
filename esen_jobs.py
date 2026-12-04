@@ -20,7 +20,7 @@ import esen_restart
 import esen_md_suite as md_suite
 from remote_operations import required_capability
 from truba_credentials import state_directory
-from truba_jobs import SAFE_NAME, validated_remote_path, write_record
+from truba_jobs import SAFE_NAME, cancellation_script, job_record_lock, validated_remote_path, write_record
 from truba_remote import RemoteContext, RemoteTransport, safe_extract
 from truba_resources import BASELINES, candidates, fetch_catalog
 from truba_shared_session import DISCONNECTED_MESSAGE
@@ -401,6 +401,38 @@ fi
     return job_id
 
 
+def cancel_esen_job(directory, job_id, auth):
+    record = read_job(directory)
+    if (record.get("target") != "remote" or record.get("job_id") != job_id
+            or record.get("state") in TERMINAL):
+        return
+    transport, remote = remote_location(directory, record, auth)
+    if record.get("resume_input"):
+        # A restartable run may have a queued continuation as well as the active segment.
+        transport.command(esen_restart.control_script(remote, "ESEN-" + directory.name, r'''
+touch cancelled
+ids=$(active_jobs)
+while IFS= read -r job; do
+    [[ -n "$job" ]] || continue
+    [[ "$job" =~ ^[0-9]+$ ]] || exit 2
+    scancel "$job" || true
+done <<< "$ids"
+for attempt in {1..40}; do
+    ids=$(active_jobs)
+    [[ -n "$ids" ]] || exit 0
+    sleep .25
+done
+echo 'Cancellation not confirmed; reconnect and retry.' >&2
+exit 3
+'''))
+    else:
+        transport.command(cancellation_script(dict(record, remote_directory=remote), auth.username))
+    with job_record_lock:
+        current = read_job(directory)
+        if current.get("state") not in TERMINAL:
+            save_job(directory, current, state="Cancelled", cancel_requested=True, detail="")
+
+
 def refresh_remote(directory, record, auth):
     transport, remote = remote_location(directory, record, auth)
     if record.get("resume_input"):
@@ -411,7 +443,12 @@ def refresh_remote(directory, record, auth):
         return
     if not re.fullmatch(r"[0-9]+", job_id):
         raise ValueError("Invalid Slurm job ID.")
-    save_job(directory, record, job_id=job_id)
+    with job_record_lock:
+        current = read_job(directory)
+        if current.get("state") == "Cancelled" and current.get("cancel_requested"):
+            record.update(current)
+            return
+        save_job(directory, record, job_id=job_id)
     refresh_status(directory, record, transport, f"cd {shlex.quote(remote)} || exit\njob={job_id}\n")
 
 
@@ -532,7 +569,12 @@ done
             state = "Running" if queue_state in {"RUNNING", "COMPLETING"} else "Queued"
         detail = "|".join((queue_state, reason)) if queue else "Waiting for Slurm accounting…"
         changes.update(state=state, detail=detail)
-    save_job(directory, record, **changes)
+    with job_record_lock:
+        current = read_job(directory)
+        if current.get("state") == "Cancelled" and current.get("cancel_requested"):
+            record.update(current)
+        else:
+            save_job(directory, record, **changes)
 
 
 def remote_files(directory, record, auth):
