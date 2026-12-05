@@ -519,6 +519,7 @@ done
             changes.update(elapsed_seconds=None, script_step="", slurm={})
             if record.get("job_id"):
                 previous = dict(job_id=record["job_id"], submitted_at=record.get("submitted_at"),
+                                slurm=record.get("slurm", {}), elapsed_seconds=record.get("elapsed_seconds"),
                                 state="TIMEOUT" if auto_resumed else "Superseded", detail="")
                 changes["previous_jobs"] = [*record.get("previous_jobs", ()), previous]
     queue = tagged(reply, "QUEUE")

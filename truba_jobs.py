@@ -1,4 +1,5 @@
 """TRUBA job transfer, SLURM monitoring and recovery without stored passwords."""
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -22,6 +23,33 @@ SLURM_TERMINAL_STATES = {
     "PREEMPTED", "BOOT_FAIL", "DEADLINE", "REVOKED",
 }
 job_record_lock = RLock()
+SLURM_UTC = "export TZ=UTC SLURM_TIME_FORMAT='%Y-%m-%dT%H:%M:%S'\n"
+SLURM_STARTED_STATES = {'RUNNING', 'COMPLETING', 'SUSPENDED', 'STOPPED', 'RESIZING', 'SIGNALING', 'STAGE_OUT'}
+
+
+def save_slurm_time(record, field, value):
+    """Store an optional UTC timestamp from Slurm or an epoch from a remote file."""
+    try:
+        if value.isascii() and value.isdecimal():
+            timestamp = int(value)
+        else:
+            timestamp = datetime.strptime(value, '%Y-%m-%dT%H:%M:%S').replace(tzinfo=timezone.utc).timestamp()
+    except ValueError:
+        return False
+    if record.get(field) == timestamp:
+        return False
+    record[field] = timestamp
+    return True
+
+
+def read_slurm_queue(record, value):
+    """Separate queue timing from the status and reason shown in the UI."""
+    fields = value.split('|', 2)
+    if len(fields) != 3:
+        return value, False
+    state, start, reason = fields
+    changed = state.rstrip('+') in SLURM_STARTED_STATES and save_slurm_time(record, 'started_at', start)
+    return f'{state}|{reason}', changed
 
 
 def write_record(path, value):
@@ -111,6 +139,7 @@ export OPENBLAS_NUM_THREADS=1
 
 
 MONITOR = """#!/bin/bash -l
+""" + SLURM_UTC + """
 set -euo pipefail
 [ ! -e cancel.request ] || exit 130
 if [ ! -s job.id ]; then
@@ -133,7 +162,7 @@ if [ -e cancel.request ]; then scancel "$job"; exit 130; fi
 printf 'RUSTMECH_JOB_ID=%s\\n' "$job"
 previous=''
 while true; do
-    state=$(squeue -h -j "$job" -o '%T|%r')
+    state=$(squeue -h -j "$job" -o '%T|%S|%r')
     if [ -z "$state" ]; then break; fi
     if [ "$state" != "$previous" ]; then printf 'RUSTMECH_STATE=%s\\n' "$state"; previous="$state"; fi
     sleep 5
@@ -141,9 +170,14 @@ done
 mkdir -p results
 accounting=''
 for attempt in $(seq 1 15); do
-    accounting=$(sacct -n -X -j "$job" --format=State,ExitCode -P | head -n 1)
+    accounting=$(sacct -n -X -j "$job" --format=State,ExitCode,Start,End -P | head -n 1)
     case "$accounting" in ''|PENDING*|RUNNING*|COMPLETING*) sleep 1;; *) break;; esac
 done
+if [[ "$accounting" == *'|'*'|'*'|'* ]]; then
+    IFS='|' read -r final_state exit_code started finished _ <<< "$accounting"
+    printf 'RUSTMECH_TIMING=%s|%s\\n' "$started" "$finished"
+    accounting="$final_state|$exit_code|"
+fi
 printf '%s\\n' "$accounting" > results/slurm_status.txt
 if [ ! -f results/manifest.json ]; then
     mkdir -p results
@@ -212,7 +246,11 @@ class WinSCPJobs:
                     record["submitted_at"] = time.time()
                 record["job_id"]=value
             elif line.startswith("RUSTMECH_STATE="):
-                record["state"]=line.split("=",1)[1]
+                record["state"], _ = read_slurm_queue(record, line.split("=",1)[1].strip())
+            elif line.startswith("RUSTMECH_TIMING="):
+                start, _, end = line.split("=", 1)[1].strip().partition('|')
+                save_slurm_time(record, 'started_at', start)
+                save_slurm_time(record, 'finished_at', end)
             else:
                 return
             for path in record_paths:
@@ -265,7 +303,11 @@ class SSHJobs:
                             record["submitted_at"] = time.time()
                         record["job_id"]=value
                     elif line.startswith("RUSTMECH_STATE="):
-                        record["state"]=line.strip().split("=",1)[1]
+                        record["state"], _ = read_slurm_queue(record, line.strip().split("=",1)[1])
+                    elif line.startswith("RUSTMECH_TIMING="):
+                        start, _, end = line.split("=", 1)[1].strip().partition('|')
+                        save_slurm_time(record, 'started_at', start)
+                        save_slurm_time(record, 'finished_at', end)
                     else:
                         return
                     for path in record_paths:
@@ -389,9 +431,15 @@ def cancel_remote(record_path,auth=None):
         transport.cancel(record)
     with job_record_lock:
         local_record = Path(record["local_directory"])/"remote_job.json"
-        if local_record.is_file() and json.loads(local_record.read_text()).get("state") == "downloaded":
-            return
+        if local_record.is_file():
+            latest = json.loads(local_record.read_text(encoding='utf-8'))
+            if (latest.get('remote_directory'), latest.get('job_id')) == (record['remote_directory'], record.get('job_id')):
+                state = re.split(r'[|\s]', str(latest.get('state', '')).upper(), maxsplit=1)[0].rstrip('+')
+                if state in SLURM_TERMINAL_STATES or state == 'DOWNLOADED':
+                    return
+                record = latest
         record["state"]="cancelled"
+        record.setdefault('finished_at', time.time())
         write_record(path,record)
         write_record(local_record,record)
         write_record(state_directory()/"jobs"/(PurePosixPath(record["remote_directory"]).name+".json"),record)

@@ -251,11 +251,14 @@ class RemoteProtocolTests(unittest.TestCase):
         from new_doe_operations import matrix_request
         rows = [dict(operation="fft_solve", settings=asdict(Settings()), grid=n) for n in (16, 24, 32)]
         command = FakeTransport.command
-        progress = ["RUSTMECH_QUEUE=RUNNING|None\nRUSTMECH_PROGRESS=Running experiments 1-2 / 3\n"]
+        progress = ["RUSTMECH_QUEUE=RUNNING|2026-12-06T08:00:00|None\n"
+                    "RUSTMECH_PROGRESS=Running experiments 1-2 / 3\n"]
 
         def poll(transport, script):
             if "RUSTMECH_QUEUE" in script and progress:
                 return progress.pop()
+            if "RUSTMECH_ACCOUNTING" in script:
+                return "RUSTMECH_ACCOUNTING=COMPLETED|0:0|2026-12-06T08:00:00|2026-12-06T08:05:00|\n"
             return command(transport, script)
 
         context = RemoteContext(partition="hamsi", cores=40, memory_mb=64000)
@@ -276,6 +279,7 @@ class RemoteProtocolTests(unittest.TestCase):
         self.assertEqual((transport.request["remote_context"]["cores"],
                           transport.request["remote_context"]["memory_mb"]), (56, 131072))
         self.assertEqual(record["experiment_count"], 3)
+        self.assertEqual(record["finished_at"] - record["started_at"], 300)
         self.assertEqual((record["experiment_index"], record["experiment_end"]), (1, 2))
         self.assertIn("DoE 1–2/3", job_description(record))
 

@@ -1034,6 +1034,9 @@ Enter a TRUBA folder path.|TRUBA klasör yolunu girin.
 Folder is empty.|Klasör boş.
 RustMech analyses|RustMech analizleri
 Date / Time|Tarih / Saat
+Elapsed time|Geçen süre
+Experiment progress|Deney ilerlemesi
+Ctrl+click a column, then Ctrl+click its destination. You can also Ctrl+drag.|Bir sütun başlığına, ardından hedef başlığa Ctrl tuşuyla tıklayın. Ctrl tuşuyla sürükleyerek de taşıyabilirsiniz.
 Track jobs in TRUBA WORKS.|İşleri TRUBA’nın WORKS sekmesinden takip edin.
 Connect in TRUBA.|TRUBA’da bağlanın.
 Connect with this job's account in TRUBA.|TRUBA’da bu işin hesabıyla bağlanın.

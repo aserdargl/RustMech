@@ -20,8 +20,9 @@ import uuid
 from weakref import WeakValueDictionary
 
 from remote_operations import ANALYSIS_OPERATIONS
-from truba_jobs import (HOST, SAFE_NAME, SLURM_TERMINAL_STATES, SSHJobs, WinSCPJobs, connection, job_record_lock,
-                        validated_remote_path, write_record, cancel_remote)
+from truba_jobs import (HOST, SAFE_NAME, SLURM_TERMINAL_STATES, SLURM_UTC,
+                        SSHJobs, WinSCPJobs, cancel_remote, connection, job_record_lock,
+                        read_slurm_queue, save_slurm_time, validated_remote_path, write_record)
 from truba_credentials import state_directory
 
 _job_followers = WeakValueDictionary()
@@ -679,28 +680,40 @@ if [ -s job.id ]; then printf 'RUSTMECH_JOB_ID=%s\n' "$(cat job.id)"; fi
                 except (OSError, RuntimeError, ValueError) as error:
                     # A renewal error must never interrupt a healthy running solver.
                     if on_progress: on_progress('TRUBA · resource renewal: ' + str(error))
+            from truba_session import QUEUE_FUNCTION
+            timing_changed = False
             if record.get("session"):
-                from truba_session import QUEUE_FUNCTION
                 reply = transport.command("cd "+shlex.quote(remote)+
                     "\nset -e\n"+QUEUE_FUNCTION+
-                    f"printf 'RUSTMECH_STEP='; cat step.status 2>/dev/null || true\nprintf '\\nRUSTMECH_QUEUE='; rustmech_queue {record['job_id']} '%T|%r'\nprintf '\\nRUSTMECH_PROGRESS='; head -c 500 progress.txt 2>/dev/null || true")
+                    f"printf 'RUSTMECH_STEP='; cat step.status 2>/dev/null || true\n"
+                    "printf '\\nRUSTMECH_STEP_START='; stat -c %Y step.id 2>/dev/null || true\n"
+                    "printf '\\nRUSTMECH_STEP_STATUS_TIME='; stat -c %Y step.status 2>/dev/null || true\n"
+                    f"printf '\\nRUSTMECH_QUEUE='; rustmech_queue {record['job_id']} '%T|%r'\n"
+                    "printf '\\nRUSTMECH_PROGRESS='; head -c 500 progress.txt 2>/dev/null || true")
                 step = re.search(r"^RUSTMECH_STEP=(.*)$",reply,re.MULTILINE)
+                start = re.search(r"^RUSTMECH_STEP_START=(.*)$", reply, re.MULTILINE)
+                if start:
+                    timing_changed = save_slurm_time(record, 'started_at', start[1].strip())
                 if step and step[1].startswith(("COMPLETED|","FAILED|","CANCELLED|")):
                     record["step_status"] = step[1].strip()
+                    end = re.search(r"^RUSTMECH_STEP_STATUS_TIME=(.*)$", reply, re.MULTILINE)
+                    if end and record.get('started_at') is not None:
+                        save_slurm_time(record, 'finished_at', end[1].strip())
                     break
             else:
-                from truba_session import QUEUE_FUNCTION
-                queue_command = f"printf 'RUSTMECH_QUEUE='; rustmech_queue {record['job_id']} '%T|%r'"
+                queue_command = f"printf 'RUSTMECH_QUEUE='; rustmech_queue {record['job_id']} '%T|%S|%r'"
                 if record.get('operation') in ('convergence_level', 'tpt_fem_test') or record.get('experiment_count'):
                     queue_command += ("\nprintf '\\nRUSTMECH_PROGRESS='; head -c 500 "
                                       + shlex.quote(remote + '/progress.txt') + ' 2>/dev/null || true')
                     for index, _ in enumerate(record.get('level_resources', ()), 1):
                         path = shlex.quote(f'{remote}/output/level-{index}/progress.txt')
                         queue_command += f"\nprintf '\\nRUSTMECH_LEVEL_{index}='; head -c 500 {path} 2>/dev/null || true"
-                reply = transport.command("set -e\n" + QUEUE_FUNCTION + queue_command)
+                reply = transport.command("set -e\n" + SLURM_UTC + QUEUE_FUNCTION + queue_command)
             state = re.search(r"^RUSTMECH_QUEUE=(.*)$",reply,re.MULTILINE)
             if state is None: raise RuntimeError("Could not read the SLURM queue state; resume the job record.")
             value = state.group(1).strip()
+            if not record.get('session'):
+                value, timing_changed = read_slurm_queue(record, value)
             queue_state = value.partition("|")[0].rstrip("+")
             if not value or ((poll_once or not record.get('session')) and queue_state in SLURM_TERMINAL_STATES):
                 if record.get("session"):
@@ -733,24 +746,32 @@ if [ -s job.id ]; then printf 'RUSTMECH_JOB_ID=%s\n' "$(cat job.id)"; fi
             if record.get('operation') == 'convergence_level':
                 record['last_queue_state'] = value
                 record.pop('tracking_error', None)
-            if value != record['state'] or record.get('level_progress') != previous_progress:
+            if timing_changed or value != record['state'] or record.get('level_progress') != previous_progress:
                 update(value)
             if poll_once:
                 return None
             if cancelled is not None: cancelled.wait(2)
             else: time.sleep(2)
         accounting = ""
+        accounting_fields = []
         for _ in range(0 if record.get("session") else 1 if poll_once else 15):
-            reply = transport.command(f"printf 'RUSTMECH_ACCOUNTING='; sacct -n -X -j {record['job_id']} --format=State,ExitCode -P | head -n 1")
+            reply = transport.command(SLURM_UTC + f"printf 'RUSTMECH_ACCOUNTING='; sacct -n -X -j {record['job_id']} --format=State,ExitCode,Start,End -P | head -n 1")
             match = re.search(r"^RUSTMECH_ACCOUNTING=(.*)$",reply,re.MULTILINE)
-            accounting = match.group(1).strip().rstrip("|") if match else ""
+            accounting_fields = match[1].strip().split('|') if match else []
+            accounting = '|'.join(accounting_fields[:2]).rstrip('|')
             if accounting and not accounting.startswith(("PENDING","RUNNING","COMPLETING")): break
             if not poll_once: time.sleep(1)
+        terminal_state = accounting.partition("|")[0].split()
+        confirmed_terminal = bool(terminal_state and terminal_state[0].rstrip("+") in SLURM_TERMINAL_STATES)
+        if len(accounting_fields) >= 4 and confirmed_terminal:
+            save_slurm_time(record, 'started_at', accounting_fields[2])
+            save_slurm_time(record, 'finished_at', accounting_fields[3])
         if record.get("session"): accounting = record["step_status"]
-        if poll_once:
+        if poll_once and record.get("session"):
             terminal_state = accounting.partition("|")[0].split()
-            if not terminal_state or terminal_state[0].rstrip("+") not in SLURM_TERMINAL_STATES:
-                return None
+            confirmed_terminal = bool(terminal_state and terminal_state[0].rstrip("+") in SLURM_TERMINAL_STATES)
+        if poll_once and not confirmed_terminal:
+            return None
         record["slurm_status"] = accounting
         if accounting and record.get('operation') == 'convergence_level' and not record.get('session'):
             try:
@@ -807,6 +828,7 @@ if [ -s job.id ]; then printf 'RUSTMECH_JOB_ID=%s\n' "$(cat job.id)"; fi
         if (not record.get("background") and record.get("experiment_count")
                 and result.get("experiments") == record["experiment_count"]):
             record["experiment_index"] = record["experiment_count"]
+            record.pop("experiment_end", None)
         record.pop("tracking_error", None)
         update("downloaded")
         return result,directory

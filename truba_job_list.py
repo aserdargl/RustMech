@@ -1,12 +1,13 @@
 """Saved TRUBA requests and automatic tracking of background analyses."""
-from datetime import datetime
+from datetime import datetime, timezone
 import json
+import math
 from pathlib import Path
 import re
 
 from PySide6.QtCore import QThread, Signal
 
-from truba_jobs import HOST, SLURM_TERMINAL_STATES, cancel_remote
+from truba_jobs import HOST, SLURM_STARTED_STATES, SLURM_TERMINAL_STATES, cancel_remote
 from truba_remote import sync_background_analysis
 
 
@@ -25,7 +26,9 @@ OPERATIONS = {
     'tpt_fem_test': 'tpt-fem material test',
 }
 TERMINAL = SLURM_TERMINAL_STATES | {'DOWNLOADED', 'RELEASED', 'ENDED'}
-STOPPABLE = {'PENDING', 'QUEUED', 'RUNNING'}
+QUEUED = {'SUBMITTED', 'SUBMITTING', 'PENDING', 'QUEUED', 'CONFIGURING',
+          'REQUEUED', 'REQUEUE_HOLD', 'REQUEUE_FED', 'RESV_DEL_HOLD'}
+STOPPABLE = QUEUED | SLURM_STARTED_STATES
 MONITORED_ANALYSES = {'mechanical', 'fft_solve', 'peridynamic_solve', 'flow_solve', 'thermal_solve', 'mpm_solve',
                       'convergence_level', 'doe_solve', 'learning_train', 'tpt_fem_solve', 'tpt_fem_test'}
 
@@ -46,10 +49,14 @@ def history_job_state(record):
     return state
 
 
+def can_cancel_history_job(record):
+    return history_job_state(record) in STOPPABLE and not record.get('cancel_requested')
+
+
 def cancel_history_job(directory, key, auth):
     # The modal confirmation and background refresh can outlive the selected row.
     for path, record in job_history(directory):
-        if history_job_key(path, record) != key or history_job_state(record) not in STOPPABLE:
+        if history_job_key(path, record) != key or not can_cancel_history_job(record):
             continue
         if record.get('kind') == 'rustmech_session':
             from truba_handover import release_job_allocation
@@ -121,7 +128,7 @@ def job_history(directory):
         result.append((path, record))
         for previous in record.get('previous_jobs') or ():
             if isinstance(previous, dict) and previous.get('job_id'):
-                result.append((path, {**record, **previous}))
+                result.append((path, {**record, 'slurm': {}, 'elapsed_seconds': None, **previous}))
     return result
 
 
@@ -178,7 +185,42 @@ def job_date(path, record):
     return None, ''
 
 
-def job_description(record):
+def job_elapsed_seconds(record, state, now):
+    if state in QUEUED:
+        return None
+    start = record.get('started_at')
+    end = record.get('finished_at')
+    elapsed = record.get('elapsed_seconds')
+    if record.get('kind') == 'esen':
+        start_text = (record.get('slurm') or {}).get('start')
+        if isinstance(start_text, str):
+            try:
+                start = datetime.fromisoformat(start_text).replace(tzinfo=timezone.utc).timestamp()
+            except ValueError:
+                pass
+    if state in SLURM_STARTED_STATES and end is None:
+        end = now
+    if all(type(timestamp) in (float, int) and math.isfinite(timestamp) for timestamp in (start, end)):
+        return max(0, int(end - start))
+    return elapsed if type(elapsed) is int and elapsed >= 0 else None
+
+
+def job_progress(record, state):
+    total = record.get('experiment_count')
+    if type(total) is not int or total < 1:
+        return '—'
+    first = record.get('experiment_index')
+    if type(first) is not int or not 1 <= first <= total:
+        return f'{total if state in {"COMPLETED", "DOWNLOADED"} else 0}/{total}'
+    last = record.get('experiment_end')
+    batch_size = record.get('experiment_batch_size')
+    if type(batch_size) is int and batch_size > 1:
+        last = first + batch_size - 1
+    number = f'{first}–{last}' if type(last) is int and first < last <= total else str(first)
+    return f'{number}/{total}'
+
+
+def job_description(record, *, include_progress=True):
     if record.get('kind') == 'esen':
         return 'Molecular Dynamics' + (f" · {record['name']}" if record.get('name') else '')
     if record.get('kind') == 'rustmech_session':
@@ -186,12 +228,8 @@ def job_description(record):
         return f"Resource session · {context.get('cores', '?')} CPUs · {context.get('memory_mb', '?')} MiB"
     label = OPERATIONS.get(record.get('operation'), record.get('operation') or 'Mechanical analysis (Kratos)')
     if record.get('experiment_count'):
-        number = record.get('experiment_index')
-        if number and record.get('experiment_batch_size', 1) > 1:
-            number = f"{number}–{number + record['experiment_batch_size'] - 1}"
-        elif number and record.get('experiment_end', number) > number:
-            number = f"{number}–{record['experiment_end']}"
-        label = f"DoE {number}/{record['experiment_count']} · {label}" if number else f"DoE · {label}"
+        progress = job_progress(record, history_job_state(record)) if include_progress and record.get('experiment_index') else ''
+        label = f'DoE {progress} · {label}' if progress else f'DoE · {label}'
     if 'geometry_name' in record:
         geometry = record['geometry_name']
         return f'{label} · {geometry}' if geometry else label

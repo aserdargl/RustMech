@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from truba_jobs import HOST, write_record
 from truba_job_list import (cancel_history_job, history_job_key, job_date, job_description,
-                            job_history, job_walltime, unfinished_records)
+                            job_elapsed_seconds, job_history, job_progress, job_walltime, unfinished_records)
 
 
 class JobListTests(unittest.TestCase):
@@ -72,7 +72,7 @@ class JobListTests(unittest.TestCase):
         self.assertEqual([job_walltime(record) for record in records], ['04:00:00', '72:00:00', '72:00:00'])
 
     def test_cancel_history_job_rechecks_the_current_status(self):
-        path, pending = self.record('45')
+        path, pending = self.record('45', state='SUBMITTED')
         key = history_job_key(path, pending)
         auth = object()
         with patch('truba_job_list.cancel_remote') as cancel:
@@ -82,8 +82,23 @@ class JobListTests(unittest.TestCase):
             cancel_history_job(self.directory, key, auth)
             cancel.assert_called_once()
 
+    def test_elapsed_excludes_queue_time_and_stops_at_completion(self):
+        record = dict(submitted_at=10, started_at=70)
+        self.assertIsNone(job_elapsed_seconds(record, 'PENDING', 100))
+        self.assertEqual(job_elapsed_seconds(record, 'RUNNING', 100), 30)
+        self.assertEqual(job_elapsed_seconds(dict(record, finished_at=95), 'DOWNLOADED', 100), 25)
+        self.assertIsNone(job_elapsed_seconds(dict(submitted_at=10), 'RUNNING', 100))
+
+    def test_progress_uses_experiment_position_and_parallel_range(self):
+        record = dict(experiment_count=3)
+        self.assertEqual(job_progress(record, 'PENDING'), '0/3')
+        self.assertEqual(job_progress(dict(record, experiment_index=2), 'RUNNING'), '2/3')
+        self.assertEqual(job_progress(dict(record, experiment_index=1, experiment_end=2), 'RUNNING'), '1–2/3')
+        self.assertEqual(job_progress(record, 'DOWNLOADED'), '3/3')
+
     def test_jobs_context_menu_targets_clicked_row_after_sorting(self):
-        from PySide6.QtCore import QObject, Qt, Signal
+        from PySide6.QtCore import QObject, QPoint, QSettings, Qt, Signal
+        from PySide6.QtTest import QTest
         from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QWidget
         from truba_jobs_window import TrubaJobsWindow
 
@@ -99,17 +114,38 @@ class JobListTests(unittest.TestCase):
 
         app = QApplication.instance() or QApplication([])
         parent = QWidget()
+        language = Language(parent)
+        language.preferences = QSettings(str(self.directory / 'prefs.ini'), QSettings.Format.IniFormat)
         self.addCleanup(parent.close)
         auth = object()
         parent.truba_session = SimpleNamespace(analysis_auth=lambda: auth)
         self.record('200', submitted_at=1700000002)
-        self.record('400', submitted_at=1700000003, state='RUNNING|None')
+        self.record('400', submitted_at=1700000003, state='RUNNING|None',
+                    started_at=1700000005, experiment_index=2, experiment_count=3)
         self.record('300', submitted_at=1700000001, state='COMPLETED')
-        window = TrubaJobsWindow(self.directory, Language(parent), parent)
+        window = TrubaJobsWindow(self.directory, language, parent)
         self.addCleanup(window.close)
-        window.show()
+        with patch('truba_jobs_window.time', return_value=1700000015):
+            window.show()
         app.processEvents()
         window.table.sortItems(4, Qt.SortOrder.AscendingOrder)
+        self.assertEqual(window.table.item(2, 5).text(), '00:00:10')
+        self.assertEqual(window.table.item(2, 6).text(), '2/3')
+        with patch('truba_jobs_window.time', return_value=1700000017):
+            window.refresh()
+        self.assertEqual(window.table.item(2, 5).text(), '00:00:12')
+
+        header = window.table.horizontalHeader()
+        for column in (0, 2):
+            point = QPoint(header.sectionViewportPosition(column) + header.sectionSize(column) // 2, 8)
+            QTest.mouseClick(header.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier, point)
+        self.assertEqual(header.visualIndex(0), 2)
+        self.assertEqual(header.sortIndicatorSection(), 4)
+        language.preferences.sync()
+        reopened = TrubaJobsWindow(self.directory, language, parent)
+        self.addCleanup(reopened.close)
+        self.assertEqual(reopened.table.horizontalHeader().visualIndex(0), 2)
+
         window.table.selectRow(2)
         with patch('truba_jobs_window.QMenu', SelectFirstAction), \
                 patch.object(QMessageBox, 'question', return_value=QMessageBox.StandardButton.Yes) as confirm, \

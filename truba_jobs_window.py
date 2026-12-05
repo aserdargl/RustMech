@@ -2,8 +2,9 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from time import time
 
-from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtCore import QByteArray, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QHeaderView, QHBoxLayout, QLabel, QMainWindow, QMenu, QMessageBox, QPushButton, QSizeGrip,
@@ -12,14 +13,13 @@ from PySide6.QtWidgets import (
 
 from esen_jobs import result_directory
 from studio_style import CONTROL_HEIGHT, CompactComboBox
-from truba_job_list import (STOPPABLE, TERMINAL, cancel_history_job, history_job_key, history_job_state,
-                            job_date, job_description, job_history, job_walltime)
+from truba_job_list import (QUEUED, TERMINAL, can_cancel_history_job, cancel_history_job,
+                            history_job_key, history_job_state, job_date, job_description,
+                            job_elapsed_seconds, job_history, job_progress, job_walltime)
 from truba_shared_session import DISCONNECTED_MESSAGE
 from ui_language import translate
 
 
-QUEUED = {'SUBMITTED', 'SUBMITTING', 'PENDING', 'QUEUED', 'CONFIGURING',
-          'REQUEUED', 'REQUEUE_HOLD', 'REQUEUE_FED', 'RESV_DEL_HOLD'}
 IN_PROGRESS = {'RUNNING', 'COMPLETING', 'SUSPENDED', 'STOPPED', 'RESIZING',
                'SIGNALING', 'STAGE_OUT', 'DOWNLOADING', 'CANCELLATION'}
 COMPLETED = {'COMPLETED', 'DOWNLOADED'}
@@ -31,20 +31,80 @@ FILTERS = (
     ('Finished jobs', FINISHED), ('Completed', COMPLETED), ('Failed', FAILED), ('Cancelled', CANCELLED),
 )
 DATE_COLUMN = 4
+ELAPSED_COLUMN = 5
+PROGRESS_COLUMN = 6
+HEADER_SETTINGS = 'windows/TrubaJobsWindow/trubaJobsWindow/columns-v1'
+HEADERS = ('Slurm job ID', 'Analysis', 'Status', 'Time limit', 'Date / Time', 'Elapsed time', 'Experiment progress')
+COLUMN_MOVE_HINT = 'Ctrl+click a column, then Ctrl+click its destination. You can also Ctrl+drag.'
 STATUS_LABELS = {
     'DOWNLOADED': 'Completed', 'TIMEOUT': 'Time limit reached',
     'CANCELLATION': 'Cancellation requested', 'SUPERSEDED': 'Continued in another job',
 }
 
 
-class JobDateItem(QTableWidgetItem):
+class NumericJobItem(QTableWidgetItem):
+    def __lt__(self, other):
+        return self.data(Qt.ItemDataRole.UserRole) < other.data(Qt.ItemDataRole.UserRole)
+
+
+class JobDateItem(NumericJobItem):
     def __init__(self, when, source):
         super().__init__(when.strftime('%Y-%m-%d %H:%M:%S') if when is not None else '—')
         self.setData(Qt.ItemDataRole.UserRole, when.timestamp() if when is not None else float('-inf'))
         self.setToolTip(translate(source) if source else '')
 
-    def __lt__(self, other):
-        return self.data(Qt.ItemDataRole.UserRole) < other.data(Qt.ItemDataRole.UserRole)
+
+class ElapsedItem(NumericJobItem):
+    def __init__(self, record, state, now):
+        super().__init__()
+        self.record = record
+        self.state = state
+        self.update_elapsed(now)
+
+    def update_elapsed(self, now):
+        seconds = job_elapsed_seconds(self.record, self.state, now)
+        sort_value = -1 if seconds is None else seconds
+        if sort_value == self.data(Qt.ItemDataRole.UserRole):
+            return
+        self.setData(Qt.ItemDataRole.UserRole, sort_value)
+        if seconds is None:
+            self.setText('—')
+        else:
+            hours, remainder = divmod(seconds, 3600)
+            minutes, seconds = divmod(remainder, 60)
+            self.setText(f'{hours:02d}:{minutes:02d}:{seconds:02d}')
+
+
+class JobHeader(QHeaderView):
+    def __init__(self, parent):
+        super().__init__(Qt.Orientation.Horizontal, parent)
+        self.setSectionsClickable(True)
+        self.move_source = -1
+        self.ctrl_pressed = False
+
+    def mousePressEvent(self, event):
+        self.ctrl_pressed = (event.button() == Qt.MouseButton.LeftButton
+                             and bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier))
+        if self.ctrl_pressed:
+            if self.move_source < 0:
+                self.move_source = self.logicalIndexAt(event.position().toPoint())
+            event.accept()
+            return
+        self.move_source = -1
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if self.ctrl_pressed and event.button() == Qt.MouseButton.LeftButton:
+            self.ctrl_pressed = False
+            destination = self.logicalIndexAt(event.position().toPoint())
+            if destination < 0:
+                self.move_source = -1
+            elif self.move_source >= 0 and destination != self.move_source:
+                self.moveSection(self.visualIndex(self.move_source), self.visualIndex(destination))
+                self.move_source = -1
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
 
 
 def _result_path(record):
@@ -63,7 +123,7 @@ class TrubaJobsWindow(QMainWindow):
                          | Qt.WindowType.WindowMinMaxButtonsHint | Qt.WindowType.WindowCloseButtonHint)
         self.setObjectName('trubaJobsWindow')
         self.setWindowTitle('TRUBA jobs')
-        self.resize(760, 430)
+        self.resize(1000, 430)
         self.state_dir = state_dir
         self.language_manager = language_manager
         self.records = None
@@ -85,7 +145,7 @@ class TrubaJobsWindow(QMainWindow):
         filter_row.addStretch()
         layout.addLayout(filter_row)
 
-        self.table = QTableWidget(0, 5)
+        self.table = QTableWidget(0, len(HEADERS))
         self.table.setAccessibleName('TRUBA jobs')
         self.table.setAlternatingRowColors(True)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
@@ -93,11 +153,21 @@ class TrubaJobsWindow(QMainWindow):
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.verticalHeader().hide()
         self.table.verticalHeader().setDefaultSectionSize(CONTROL_HEIGHT)
-        header = self.table.horizontalHeader()
+        header = JobHeader(self.table)
+        self.table.setHorizontalHeader(header)
         header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-        for column, width in enumerate((105, 245, 120, 95, 155)):
+        for column, width in enumerate((105, 205, 120, 95, 155, 110, 155)):
             header.resizeSection(column, width)
+        header.moveSection(ELAPSED_COLUMN, 3)
+        header.moveSection(PROGRESS_COLUMN, 4)
         self.table.sortItems(DATE_COLUMN, Qt.SortOrder.DescendingOrder)
+        self.preferences = getattr(language_manager, 'preferences', None)
+        if self.preferences is not None:
+            state = self.preferences.value(HEADER_SETTINGS)
+            if isinstance(state, QByteArray):
+                header.restoreState(state)
+            header.sectionMoved.connect(self._save_columns)
+            header.sectionResized.connect(self._save_columns)
         self.table.setSortingEnabled(True)
         self.table.itemSelectionChanged.connect(self._update_result_button)
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -137,9 +207,13 @@ class TrubaJobsWindow(QMainWindow):
         self.status_filter.setCurrentIndex(index)
         self.status_filter.blockSignals(False)
         self.status_filter.setFixedWidth(max(100, self.status_filter.sizeHint().width()))
-        self.table.setHorizontalHeaderLabels([translate(title) for title in
-                                             ('Slurm job ID', 'Analysis', 'Status', 'Time limit', 'Date / Time')])
+        self.table.setHorizontalHeaderLabels([translate(title) for title in HEADERS])
+        for column in range(len(HEADERS)):
+            self.table.horizontalHeaderItem(column).setToolTip(translate(COLUMN_MOVE_HINT))
         self._render()
+
+    def _save_columns(self, *_):
+        self.preferences.setValue(HEADER_SETTINGS, self.table.horizontalHeader().saveState())
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -155,6 +229,15 @@ class TrubaJobsWindow(QMainWindow):
         if records != self.records:
             self.records = records
             self._render()
+        else:
+            self._refresh_elapsed()
+
+    def _refresh_elapsed(self):
+        now = time()
+        # Changing the sort key can move a row while iterating.
+        items = [self.table.item(row, ELAPSED_COLUMN) for row in range(self.table.rowCount())]
+        for item in items:
+            item.update_elapsed(now)
 
     def _render(self):
         _, states = FILTERS[self.status_filter.currentIndex()]
@@ -172,14 +255,18 @@ class TrubaJobsWindow(QMainWindow):
             self.table.clearContents()
             self.table.setRowCount(len(rows))
             selected_item = None
+            now = time()
             for row, (path, record, state) in enumerate(rows):
                 key = history_job_key(path, record)
-                if self.cancellation is not None and self.cancellation[0] == key and state in STOPPABLE:
-                    state = 'CANCELLATION'
-                status = translate(STATUS_LABELS.get(state, state.replace('_', ' ').title())) if state else '—'
-                values = (str(record['job_id']), translate(job_description(record)), status, job_walltime(record) or '—')
+                displayed_state = state
+                if self.cancellation is not None and self.cancellation[0] == key and can_cancel_history_job(record):
+                    displayed_state = 'CANCELLATION'
+                status = translate(STATUS_LABELS.get(displayed_state, displayed_state.replace('_', ' ').title())) if displayed_state else '—'
+                values = (str(record['job_id']), translate(job_description(record, include_progress=False)),
+                          status, job_walltime(record) or '—')
                 when, source = job_date(path, record)
-                items = [*(QTableWidgetItem(value) for value in values), JobDateItem(when, source)]
+                items = [*(QTableWidgetItem(value) for value in values), JobDateItem(when, source),
+                         ElapsedItem(record, state, now), QTableWidgetItem(job_progress(record, state))]
                 folder = _result_path(record)
                 items[0].setData(Qt.ItemDataRole.UserRole, str(folder) if folder is not None else '')
                 for column, item in enumerate(items):
@@ -204,7 +291,7 @@ class TrubaJobsWindow(QMainWindow):
 
     def _stoppable_record(self, key):
         return next(((path, record) for path, record in self.records or ()
-                     if history_job_key(path, record) == key and history_job_state(record) in STOPPABLE), None)
+                     if history_job_key(path, record) == key and can_cancel_history_job(record)), None)
 
     def _job_menu(self, point):
         item = self.table.itemAt(point)

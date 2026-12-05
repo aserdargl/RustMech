@@ -9,7 +9,7 @@ from time import time
 import uuid
 
 from truba_credentials import state_directory
-from truba_jobs import HOST, validated_remote_path, write_record
+from truba_jobs import HOST, SLURM_STARTED_STATES, SLURM_UTC, save_slurm_time, validated_remote_path, write_record
 
 
 QUEUE_FUNCTION = '''rustmech_queue() {
@@ -107,7 +107,7 @@ def refresh_session(record, auth=None, *, submit=False, save_path=None):
     remote = validated_remote_path(record['remote_directory'], transport.username)
     if record.get('host') != HOST or record.get('username') != transport.username:
         raise ValueError('Resource session account mismatch.')
-    prefix = 'cd ' + shlex.quote(remote) + '\nset -euo pipefail\n' + QUEUE_FUNCTION
+    prefix = 'cd ' + shlex.quote(remote) + '\nset -euo pipefail\n' + SLURM_UTC + QUEUE_FUNCTION
     if submit:
         prefix += '''if mkdir submission.lock 2>/dev/null; then
  if ! job=$(sbatch --parsable session.slurm 2>submission.err); then
@@ -125,11 +125,11 @@ fi
 job=$(cat job.id)
 [[ "$job" =~ ^[0-9]+$ ]] || exit 2
 printf 'SESSION_ID=%s\\n' "$job"
-queue=$(rustmech_queue "$job" '%T|%L|%r|%P|%N')
+queue=$(rustmech_queue "$job" '%T|%L|%r|%P|%N|%S')
 printf 'SESSION_QUEUE=%s\\n' "$queue"
 if [ -z "$queue" ]; then
  printf 'SESSION_TERMINAL='
- sacct -n -X -j "$job" --format=State -P | head -n 1
+ sacct -n -X -j "$job" --format=State,Start,End -P | head -n 1
 fi
 if [ -s ready ]; then printf 'SESSION_READY=%s\\n' "$(cat ready)"; fi
 ''')
@@ -148,13 +148,18 @@ if [ -s ready ]; then printf 'SESSION_READY=%s\\n' "$(cat ready)"; fi
     queue = re.search(r'^SESSION_QUEUE=(.*)$', reply, re.M)
     if queue is None: raise RuntimeError('Resource state could not be read.')
     value = queue[1].strip()
-    fields = value.split('|', 4)
+    fields = value.split('|', 5)
     record.update(state=fields[0] if value else 'ended', remaining=fields[1] if len(fields)>1 else '',
                   reason=fields[2] if len(fields)>2 else '',
                   ready=fields[0]=='RUNNING' and f'SESSION_READY={match[1]}' in reply.splitlines())
     terminal = re.search(r'^SESSION_TERMINAL=(.*)$', reply, re.M)
     if terminal:
-        record['terminal_state'] = terminal[1].strip().rstrip('|')
+        state, start, end, *_ = terminal[1].strip().split('|') + ['', '']
+        record['terminal_state'] = state
+        save_slurm_time(record, 'started_at', start)
+        save_slurm_time(record, 'finished_at', end)
+    elif len(fields) > 5 and fields[0] in SLURM_STARTED_STATES:
+        save_slurm_time(record, 'started_at', fields[5])
     from truba_handover import LOCK, renewal_due
     if renewal_due(record):
         record['renewal_due_seen'] = True
@@ -180,6 +185,7 @@ if [ -s ready ]; then printf 'SESSION_READY=%s\\n' "$(cat ready)"; fi
 def save_released_session(record, *, persist=True):
     """Keep requests belonging to the confirmed stopped allocation out of active jobs."""
     record = dict(record, state='released', ready=False)
+    record.setdefault('finished_at', time())
     _archive_session(record)
     if persist:
         write_record(session_path(), record)
@@ -202,6 +208,7 @@ def save_released_session(record, *, persist=True):
                 or state and state[0].rstrip('+') in terminal):
             continue
         request = dict(request, state='cancelled')
+        request.setdefault('finished_at', record['finished_at'])
         local = request.get('local_directory')
         if local and (Path(local) / 'remote_job.json').is_file():
             write_record(Path(local) / 'remote_job.json', request)
